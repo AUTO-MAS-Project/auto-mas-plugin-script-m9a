@@ -1514,7 +1514,7 @@ class M9AAccountRun(AccountWorker):
     # ------------------------------------------------------------------
 
     async def _finish_on_signal(self, attempt: int, result: MaaFWRunResult) -> None:
-        """worker 回报了信号节点命中：记账、写日志状态（正式通知由管理器收尾时发）。"""
+        """worker 回报了信号节点命中：记账并写日志，账号释放前发个人通知，脚本收尾发全局汇总。"""
 
         facts = signal_attempt_facts(
             result, self.run_plan, user_messages=SIGNAL_USER_MESSAGES

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-import uuid
 from collections.abc import Mapping
 from contextlib import suppress
 from datetime import datetime
@@ -78,10 +77,7 @@ from maafw_interface.host.services import (
     runtime_check_request,
     update_request,
 )
-from maafw_interface.host.signal_notice import (
-    MaaFWSignalTracker,
-    push_signal_notices,
-)
+from maafw_interface.host.signal_notice import MaaFWSignalTracker
 from maafw_interface.host.telemetry_project import record_project_run
 from maafw_interface.native.architecture import (
     describe_unsupported_architecture,
@@ -137,7 +133,6 @@ class M9AManager(ProjectExpander):
         super().__init__(script, config, device=device)
         self.check_result = "-"
         self._writes = []
-        self.user_config = config.users
         self._account_admitted = False
         self._report_finalized = False
         # 各账号跑完攒下的失败截图（带账号名称的标签, 内容），最后随「代理结果」发出。
@@ -624,27 +619,3 @@ class M9AManager(ProjectExpander):
             await self.send_notice(
                 level="error", message=f"推送 MFW 代理结果时出现异常: {exc}"
             )
-
-    async def _push_signal_notices(self) -> None:
-        """本轮撞上的停服维护 / 需要更新客户端，每个「信号 + 资源」发一条通知。"""
-
-        if not self.signal_tracker.records():
-            return
-        user_config = self.user_config
-
-        def user_config_for(user_id: str) -> Any | None:
-            if user_config is None:
-                return None
-            try:
-                return user_config[uuid.UUID(user_id)]
-            except (KeyError, ValueError):
-                return None
-
-        try:
-            await push_signal_notices(
-                self.signal_tracker,
-                script_name=self.script_info.name or "空白",
-                user_config_for=user_config_for,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.opt(exception=True).warning(f"推送 MFW 信号通知时出现异常: {exc}")

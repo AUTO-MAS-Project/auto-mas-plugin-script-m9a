@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from auto_mas_core import Config, ScriptAdapterPlugin, ScriptTypeDecl, TaskMode
@@ -26,7 +27,6 @@ from maafw_interface.host.config_signals import (
 from maafw_interface.host.owner_entry import (
     ConfigOwner,
     OwnerServiceMixin,
-    owner_provides,
     owner_service_prefix,
 )
 
@@ -108,7 +108,17 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         "maafw.job.v2.stop",
         "maafw.job.v2.close",
     )
-    provides_services = owner_provides(M9A_OWNER)
+    provides_services = {
+        "maafw.owner.m9a_adapter.v1.list": "owner_list",
+        "maafw.owner.m9a_adapter.v1.read": "owner_read",
+        "maafw.owner.m9a_adapter.v1.check_source_path": "owner_check_source_path",
+        "maafw.owner.m9a_adapter.v1.plan_rules": "owner_plan_rules",
+        "maafw.owner.m9a_adapter.v1.project_mismatch": "owner_project_mismatch",
+        "maafw.owner.m9a_adapter.v1.lock": "owner_lock",
+        "maafw.owner.m9a_adapter.v1.unlock": "owner_unlock",
+        "maafw.owner.m9a_adapter.v1.write": "owner_write",
+        "maafw.owner.m9a_adapter.v1.project_ready": "owner_project_ready",
+    }
     owner_entry = OWNER
     api_router = router
     decl = ScriptTypeDecl(
@@ -124,6 +134,36 @@ class Plugin(OwnerServiceMixin, ScriptAdapterPlugin):
         restore_pools=RESTORE_POOLS,
         first_account_mode="wizard",
     )
+
+    # 契约生成器只解析当前包的签名，实际处理统一由公共库负责。
+    def owner_list(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        return super().owner_list(request)
+
+    def owner_read(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_read(request)
+
+    def owner_check_source_path(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_check_source_path(request)
+
+    def owner_plan_rules(
+        self, request: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        return super().owner_plan_rules(request)
+
+    def owner_project_mismatch(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return super().owner_project_mismatch(request)
+
+    async def owner_lock(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_lock(request)
+
+    async def owner_unlock(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_unlock(request)
+
+    async def owner_write(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_write(request)
+
+    async def owner_project_ready(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return await super().owner_project_ready(request)
 
     async def pre_enable(self) -> None:
         refs = {

@@ -234,6 +234,8 @@ async def test_no_admission(monkeypatch):
         owner.Info.Status = False
         await owner.commit()
     await run.main_task()
+    await run.final_task()
+    assert run.script_info.status == "跳过"
     assert not observed and run.script_info._plugin_has_admitted_user is False
     run.before_run.assert_not_awaited()
     acquire.assert_not_awaited()

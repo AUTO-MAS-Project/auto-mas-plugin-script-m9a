@@ -1,0 +1,121 @@
+{
+  "schema": "auto-mas.plugin-services/v1",
+  "provider": {
+    "id": "m9a_adapter",
+    "package": "m9a_adapter",
+    "import": "m9a_adapter",
+    "class": "Plugin",
+    "module": "m9a_adapter.plugin"
+  },
+  "services": [
+    {
+      "service": "maafw.owner.m9a_adapter.v1.check_source_path",
+      "method": "owner_check_source_path",
+      "protocol": "MaafwOwnerM9aAdapterV1CheckSourcePathCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 145,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.list",
+      "method": "owner_list",
+      "protocol": "MaafwOwnerM9aAdapterV1ListCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
+      ],
+      "line": 139,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.lock",
+      "method": "owner_lock",
+      "protocol": "MaafwOwnerM9aAdapterV1LockCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 156,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.plan_rules",
+      "method": "owner_plan_rules",
+      "protocol": "MaafwOwnerM9aAdapterV1PlanRulesCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
+      ],
+      "line": 148,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.project_mismatch",
+      "method": "owner_project_mismatch",
+      "protocol": "MaafwOwnerM9aAdapterV1ProjectMismatchCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 153,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.project_ready",
+      "method": "owner_project_ready",
+      "protocol": "MaafwOwnerM9aAdapterV1ProjectReadyCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 165,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.read",
+      "method": "owner_read",
+      "protocol": "MaafwOwnerM9aAdapterV1ReadCall",
+      "async": false,
+      "overload": false,
+      "signature": [
+        "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 142,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.unlock",
+      "method": "owner_unlock",
+      "protocol": "MaafwOwnerM9aAdapterV1UnlockCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 159,
+      "doc": ""
+    },
+    {
+      "service": "maafw.owner.m9a_adapter.v1.write",
+      "method": "owner_write",
+      "protocol": "MaafwOwnerM9aAdapterV1WriteCall",
+      "async": true,
+      "overload": false,
+      "signature": [
+        "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
+      ],
+      "line": 162,
+      "doc": ""
+    }
+  ],
+  "warnings": []
+}
