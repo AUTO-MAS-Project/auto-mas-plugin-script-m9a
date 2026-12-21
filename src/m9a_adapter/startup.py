@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from maafw_adapter_kit.run_verdict import MaaFWClientStepFailed
+from maafw_interface.host.run_verdict import MaaFWClientStepFailed
 
 
 class M9ALoginRequired(MaaFWClientStepFailed):

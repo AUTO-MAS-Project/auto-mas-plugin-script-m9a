@@ -6,15 +6,15 @@
 
 ``account_run``（账号级）、``manager``（脚本级）与 ``config_hooks``（配置回调、恢复池）不直接读脚本配置、
 账号配置的属性，一律经这里：
-它们手里的配置对象只当不透明的句柄，交给这里的函数，或原样交给吃配置对象的 M9A 老模块
-（``login.py``）与宿主能力（``close_emulator(self)`` / ``resolve_host_adb(self)`` 读的是任务对象）。
+任务通过设备句柄管理模拟器。配置读写集中在这里。
+
 以后配置类不再继承 ``MaaFWConfig``、换基类（``UserData`` → ``users``、``Info.Status`` → ``info.enabled``）时，
 只改这一个模块。
 
 读的时机与通用 MFW 流程（``runner_task`` / ``embedded_manager``）完全相同：每个函数都在调用那一刻现读，
 不冻结——账号的 ``Data.*`` 由流程自己写、代理地址与静默模式受全局设置影响，托管级字段虽然在 X 锁里，
 运行中的资源包修复仍可能改写导入报告。写字段一律「改一项、提交一次」，次数与先后照旧。
-吃配置对象的现成宿主函数（``proxy_times_used_up``、``client_executable_path``、
+吃配置对象的现成宿主函数（``proxy_times_used_up``、
 ``fill_default_task_snapshots`` ……）也只在这里调。项目自动更新时机、更新代理、资源包修复的口径归项目服务
 （``project_context``），流程经服务取，不在这里算。
 """
@@ -28,66 +28,29 @@ from pathlib import Path
 from typing import Any
 
 from auto_mas_core.host.core import Config
-from maafw_adapter_kit.backup_archive import read_overlay_values
-from maafw_adapter_kit.default_snapshot import fill_default_task_snapshots
-from maafw_adapter_kit.option_secrets import (
+from maafw_interface.host.backup_archive import read_overlay_values
+from maafw_interface.host.default_snapshot import fill_default_task_snapshots
+from maafw_interface.host.desktop import (
+    game_close_mode,
+    game_launch_mode,
+    game_resolution,
+)
+from maafw_interface.host.device_state import prefers_adb
+from maafw_interface.host.option_secrets import (
     prepare_user_task_snapshot,
     script_task_snapshots,
     user_task_snapshot,
 )
-from maafw_adapter_kit.proxy_quota import (
+from maafw_interface.host.proxy_quota import (
     proxy_times_used_up as _proxy_times_used_up,
 )
-from maafw_adapter_kit.run_settings import period_limits as _period_limits
-from maafw_adapter_kit.services import desktop_spec as build_desktop_spec
+from maafw_interface.host.run_settings import period_limits as _period_limits
 from maafw_interface.interface.models import MaaFWInterface
+from maafw_interface.native.layout import view_dir
 from maafw_interface.runner.plan_transforms import MaaFWPeriodLimits
 from maafw_interface.runner.run_plan import resolve_run_selection
-from maafw_native.layout import view_dir
 
 from m9a_adapter.config import M9AConfig
-
-# ---------------------------------------------------------------------------
-# 宿主能力：经 SDK 出口 ``task_client`` / ``task_game`` 现取（同名转发，调用点不变）；
-# 分辨率选项 SDK 还没有出口，仍在函数里直接取宿主模块
-# ---------------------------------------------------------------------------
-
-
-def client_executable_path(script: Any, *, device=None) -> Any:
-    from auto_mas_core.host.task_client import client_executable_path as _host
-
-    return _host(script, device=device)
-
-
-def client_launcher_path(script: Any, *, device=None) -> Any:
-    from auto_mas_core.host.task_client import client_launcher_path as _host
-
-    return _host(script, device=device)
-
-
-def game_device_id(script: Any, *, device=None) -> Any:
-    from auto_mas_core.host.task_game import game_device_id as _host
-
-    return _host(script, device=device)
-
-
-def game_is_emulator(script: Any) -> Any:
-    from auto_mas_core.host.task_game import game_is_emulator as _host
-
-    return _host(script)
-
-
-def game_target_id(script: Any) -> Any:
-    from auto_mas_core.host.task_game import game_target_id as _host
-
-    return _host(script)
-
-
-def parse_resolution_option(value: Any) -> Any:
-    from auto_mas_core.host.utils import game_resolution
-
-    return game_resolution.parse_resolution_option(value)
-
 
 # ---------------------------------------------------------------------------
 # 托管（脚本级）
@@ -141,18 +104,6 @@ def project_root(script_id: str, script: Any) -> Path:
 
     del script  # 有效根不取决于配置，参数只为调用点不变
     return view_dir(script_id)
-
-
-def emulator_target(script: Any) -> str:
-    """托管绑定的模拟器（``game_target_id``）；没配是 ``"-"`` 或空。"""
-
-    return game_target_id(script)
-
-
-def emulator_device(script: Any, *, device=None) -> str:
-    """托管绑定的模拟器实例（``game_device_id``）。"""
-
-    return game_device_id(script, device=device)
 
 
 async def fill_default_snapshots(
@@ -218,9 +169,8 @@ def run_selection(
     return resolve_run_selection(
         interface_model,
         configured_controller=str(script.Info.Controller or ""),
-        emulator_selected=game_is_emulator(script)
-        if device is None
-        else device.control.config.info.type == "emulator",
+        emulator_selected=device is not None
+        and device.control.config.info.type == "emulator",
         configured_resource=str(script.Info.Resource or ""),
     )
 
@@ -237,7 +187,7 @@ def settle_selection(
     return resolve_run_selection(
         interface_model,
         configured_controller=str(_value(script, "Info", "Controller") or ""),
-        emulator_selected=game_is_emulator(script),
+        emulator_selected=prefers_adb(script),
         configured_resource=str(_value(script, "Info", "Resource") or ""),
     )
 
@@ -327,50 +277,6 @@ def all_task_snapshots(script: Any) -> list[Any]:
     return script_task_snapshots(script)
 
 
-def desktop_spec(
-    script: Any, *, for_close: bool = False, device=None
-) -> dict[str, Any]:
-    """桌面游戏启停用到的配置原值（运行服务桌面游戏操作的 ``spec``，共用库 ``desktop_spec`` 组的
-    字典），每个调用点现取。
-
-    游戏 exe 与启动器来自客户端绑定（``client_executable_path`` / ``client_launcher_path``）。
-    ``for_close``：收尾关游戏用。读客户端绑定出错不在这里抛，原文记进 spec 交给运行服务，在原来读
-    路径的那一步再报——没开过游戏时根本不读路径，开过的先关进程再报。
-    """
-
-    game_path: Path | None = None
-    launcher_path: Path | None = None
-    game_path_error: Exception | None = None
-    launcher_path_error: Exception | None = None
-    try:
-        raw = str(client_executable_path(script, device=device) or "").strip()
-        game_path = Path(raw) if raw else None
-    except Exception as exc:
-        if not for_close:
-            raise
-        game_path_error = exc
-    try:
-        launcher_path = client_launcher_path(script, device=device)
-    except Exception as exc:
-        if not for_close:
-            raise
-        launcher_path_error = exc
-    game = script.Game
-    return build_desktop_spec(
-        launch_mode=str(game.LaunchMode or "DirectExe").strip(),
-        game_path=game_path,
-        launcher_path=launcher_path,
-        url=str(game.URL or "").strip(),
-        arguments=game.Arguments,
-        wait_seconds=game.WaitTime,
-        unity_resolution=parse_resolution_option(game.UnityResolution),
-        close_mode=str(game.CloseMode or "OnFailure").strip(),
-        configured_hwnd=script.Device.HWnd,
-        game_path_error=game_path_error,
-        launcher_path_error=launcher_path_error,
-    )
-
-
 # ---------------------------------------------------------------------------
 # 全局设置
 # ---------------------------------------------------------------------------
@@ -410,20 +316,6 @@ def runnable(user: Any) -> bool:
     """账号已启用、剩余天数没耗尽（管理器筛账号）。"""
 
     return bool(user.Info.Status and user.Info.RemainedDay != 0)
-
-
-def account_game_inherits(user: Any) -> bool:
-    return user.game.game_id == "@parent"
-
-
-def account_emulator_without_device(user: Any) -> bool:
-    """账号另绑了模拟器目标、设备却是「-」；目标已不存在时不拦，留给 select 报原因。"""
-
-    binding = user.game
-    if binding.game_id == "-" or binding.device_id != "-":
-        return False
-    target = Config.GameConfig.get(binding.game_id)
-    return target is not None and target.info.type == "emulator"
 
 
 def proxy_times_used_up(user: Any, script: Any, today: str) -> bool:
@@ -561,11 +453,11 @@ __all__ = [
     "client_version",
     "configured_hwnd",
     "controller_name",
-    "desktop_spec",
-    "emulator_device",
-    "emulator_target",
     "fill_default_snapshots",
+    "game_close_mode",
+    "game_launch_mode",
     "game_package_name",
+    "game_resolution",
     "game_update_mode",
     "game_wait_time",
     "hotkeys_raw",

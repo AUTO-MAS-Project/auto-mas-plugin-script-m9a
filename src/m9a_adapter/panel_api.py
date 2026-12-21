@@ -7,12 +7,12 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from auto_mas_core import Config, Plugin
-from auto_mas_core.host.task_game import game_is_emulator
 from auto_mas_core.services import wait_until_settled
 from fastapi import APIRouter, Depends, HTTPException, Request
-from maafw_adapter_kit.config_signals import fill_defaults
-from maafw_adapter_kit.owner_entry import record_payload, write_or_raise
-from maafw_adapter_kit.services import (
+from maafw_interface.host.config_signals import fill_defaults
+from maafw_interface.host.device_state import prefers_adb
+from maafw_interface.host.owner_entry import record_payload, write_or_raise
+from maafw_interface.host.services import (
     PROJECT_CONFIRM,
     PROJECT_CONTEXT,
     PROJECT_UPDATE_DISCOVER,
@@ -27,7 +27,7 @@ from maafw_adapter_kit.services import (
     update_request,
     view_ensure_request,
 )
-from maafw_adapter_kit.snapshot_privacy import public_queue_snapshot
+from maafw_interface.host.snapshot_privacy import public_queue_snapshot
 from maafw_interface.interface.loader import (
     MaaFWInterfaceLoadError,
     load_interface_model_cached,
@@ -142,17 +142,17 @@ async def _preview(script: M9AConfig):
 async def script_context(script: ScriptPanel):
     return {
         "path": script.Info.Path,
-        "preferAdb": game_is_emulator(script),
+        "preferAdb": prefers_adb(script),
         "preview": await _preview(script),
     }
 
 
 @router.get("/editor/user/{script_id}/{user_id}")
-async def user_context(script: UserPanel):
+async def user_context(script: UserPanel, user_id: UUID):
     return {
         "controller": script.Info.Controller,
         "resource": script.Info.Resource,
-        "preferAdb": game_is_emulator(script),
+        "preferAdb": prefers_adb(script, script.users[user_id]),
         "templates": script.Task.Templates,
         "managedEntries": sorted(MANAGED_ENTRIES),
         "accountSwitchResource": (

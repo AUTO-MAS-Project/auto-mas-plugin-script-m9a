@@ -21,8 +21,8 @@ from app.plugin.http import HttpRegistry
 from app.plugin.types import PluginState
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from maafw_adapter_kit.services import PROJECT_VIEW_ENSURE, Reply
-from maafw_native.layout import view_dir
+from maafw_interface.host.services import PROJECT_VIEW_ENSURE, Reply
+from maafw_interface.native.layout import view_dir
 
 import m9a_adapter
 from m9a_adapter import shell_api
