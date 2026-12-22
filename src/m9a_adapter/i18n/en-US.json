@@ -1,4 +1,5 @@
 {
+  "plugins.m9a_adapter.panel.saveFailed": "Failed to save changes.",
   "plugins.m9a_adapter.panel.unsupportedController": "Use the project's own interface",
   "plugins.m9a_adapter.panel.checkboxMin": "Select at least {count} options",
   "plugins.m9a_adapter.panel.checkboxMax": "Select no more than {count} options",

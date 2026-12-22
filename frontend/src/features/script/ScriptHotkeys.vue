@@ -2,7 +2,7 @@
 import type { PluginPanelContext } from '@auto-mas/host'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
-import { requireSaved } from '../../shared/requireSaved'
+import { useRequireSaved } from '../../shared/requireSaved'
 import { computed, ref } from 'vue'
 import { KeyOutlined, UndoOutlined } from '@ant-design/icons-vue'
 import {
@@ -28,6 +28,7 @@ const { panel, preview, controller, resource } = defineProps<{
   resource: string
 }>()
 const t = panelTranslator(panel)
+const requireSaved = useRequireSaved(t)
 const { run, disabled } = useOperationFeedback()
 const modalOpen = ref(false)
 const options = computed(() => collectHotkeyOptions(preview, controller, resource))

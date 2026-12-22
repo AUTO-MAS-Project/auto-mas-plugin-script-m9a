@@ -1,4 +1,5 @@
 {
+  "plugins.m9a_adapter.panel.saveFailed": "Det gick inte att spara ändringarna.",
   "plugins.m9a_adapter.panel.unsupportedController": "Använd projektets eget gränssnitt",
   "plugins.m9a_adapter.panel.checkboxMin": "Välj minst {count} alternativ",
   "plugins.m9a_adapter.panel.checkboxMax": "Välj inte fler än {count} alternativ",

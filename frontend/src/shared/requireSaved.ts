@@ -1,5 +1,8 @@
 import type { PluginPanelSaveResult } from '@auto-mas/host'
+import type { PanelTranslator } from './translatePanel'
 
-export function requireSaved(result: PluginPanelSaveResult) {
-  if (!result.ok) throw new Error(result.message || '保存失败')
+export function useRequireSaved(t: PanelTranslator) {
+  return (result: PluginPanelSaveResult) => {
+    if (!result.ok) throw new Error(result.message || t('saveFailed'))
+  }
 }

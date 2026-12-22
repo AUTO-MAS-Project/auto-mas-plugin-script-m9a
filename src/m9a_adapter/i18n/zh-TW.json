@@ -1,4 +1,5 @@
 {
+  "plugins.m9a_adapter.panel.saveFailed": "儲存失敗",
   "plugins.m9a_adapter.panel.unsupportedController": "請使用專案原生介面",
   "plugins.m9a_adapter.panel.checkboxMin": "至少選擇 {count} 項",
   "plugins.m9a_adapter.panel.checkboxMax": "最多選擇 {count} 項",
