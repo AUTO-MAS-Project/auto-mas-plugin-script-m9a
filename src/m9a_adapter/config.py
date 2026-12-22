@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import warnings
 from copy import deepcopy
 from datetime import datetime
@@ -22,6 +23,7 @@ from typing import Annotated, ClassVar, Literal, Self
 from auto_mas_core import (
     Plugin,
     ScriptEntry,
+    TagItem,
     UserEntry,
     config_manager,
 )
@@ -178,7 +180,16 @@ class M9AUserConfig(UserEntry):
         except Exception as exc:
             return str(exc)
 
+    @virtual_field("info.tags")
+    def compute_tags(self) -> list[TagItem]:
+        try:
+            return [TagItem.model_validate(tag) for tag in json.loads(self.getTags())]
+        except Exception as exc:
+            return [TagItem(text=str(exc), color="red")]
+
     class Metadata(UserEntry.Info):
+        id: Annotated[Virtual[str], ui(secret=True)] = None
+        password: Annotated[Virtual[str], ui(secret=True)] = None
         name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
         enabled: Virtual[bool] = None  # pyright: ignore[reportIncompatibleVariableOverride]
 
@@ -188,6 +199,14 @@ class M9AUserConfig(UserEntry):
     def plugin_name(self):
         """向宿主提供账号名称（业务字段 ``Info.Name``）。"""
         return self.Info.Name
+
+    @virtual_field("info.id")
+    def plugin_id(self) -> str:
+        return self.Info.Id
+
+    @virtual_field("info.password")
+    def plugin_password(self) -> str:
+        return self.Info.Password
 
     @virtual_field("info.enabled")
     def plugin_enabled(self):
@@ -544,6 +563,7 @@ class M9AConfig(ScriptEntry):
     users: ConfigCollection[M9AUserConfig] = collection(M9AUserConfig)
 
     class Metadata(ScriptEntry.Info):
+        project_label: Virtual[str] = None
         name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
 
     info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -552,6 +572,10 @@ class M9AConfig(ScriptEntry):
     def plugin_name(self):
         """向宿主提供托管名称（业务字段 ``Info.Name``）。"""
         return self.Info.Name
+
+    @virtual_field("info.project_label")
+    def plugin_project_label(self) -> str:
+        return self.Info.ProjectLabel
 
     @classmethod
     def normalize_payload(cls, data):
