@@ -8,8 +8,7 @@
 账号配置的属性，一律经这里：
 任务通过设备句柄管理模拟器。配置读写集中在这里。
 
-以后配置类不再继承 ``MaaFWConfig``、换基类（``UserData`` → ``users``、``Info.Status`` → ``info.enabled``）时，
-只改这一个模块。
+账号的 ``info`` 是小写字段，托管的分组仍是大写；字段改名时只改这一个模块。
 
 读的时机与通用 MFW 流程（``runner_task`` / ``embedded_manager``）完全相同：每个函数都在调用那一刻现读，
 不冻结——账号的 ``Data.*`` 由流程自己写、代理地址与静默模式受全局设置影响，托管级字段虽然在 X 锁里，
@@ -309,13 +308,7 @@ def user_uid(user: Any) -> Any:
 
 
 def user_name(user: Any) -> Any:
-    return user.Info.Name
-
-
-def runnable(user: Any) -> bool:
-    """账号已启用、剩余天数没耗尽（管理器筛账号）。"""
-
-    return bool(user.Info.Status and user.Info.RemainedDay != 0)
+    return user.info.name
 
 
 def proxy_times_used_up(user: Any, script: Any, today: str) -> bool:
@@ -331,20 +324,20 @@ def overlay_values(user: Any) -> dict:
 
 
 def account_id(user: Any) -> str:
-    """``Info.Id`` 去掉首尾空白（切号目标 / MAS 登录要选中的昵称）；读不到按空串。"""
+    """``info.id`` 去掉首尾空白（切号目标 / MAS 登录要选中的昵称）；读不到按空串。"""
 
-    return str(_value(user, "Info", "Id") or "").strip()
+    return str(_value(user, "info", "id") or "").strip()
 
 
 def settle_user_info(user: Any, incoming_info: dict[str, Any]) -> dict[str, Any]:
-    """这次写入之后该账号 ``Info`` 的样子：``{"Id": ..., "Notes": ...}``，本次写入带了就取写入值，
+    """这次写入之后该账号 ``info`` 的样子：``{"id": ..., "notes": ...}``，本次写入带了就取写入值，
     没带就取账号现值（读不到按 None）。"""
 
     return {
         name: incoming_info[name]
         if name in incoming_info
-        else _value(user, "Info", name)
-        for name in ("Id", "Notes")
+        else _value(user, "info", name)
+        for name in ("id", "notes")
     }
 
 
@@ -377,21 +370,21 @@ def selected_preset(user: Any) -> str:
 
 
 def script_before_task(user: Any) -> tuple[bool, Any]:
-    """``(Info.IfScriptBeforeTask, Info.ScriptBeforeTask)``；开关关着时不读路径。"""
+    """``(info.if_script_before_task, info.script_before_task)``；开关关着时不读路径。"""
 
-    info = user.Info
-    if not info.IfScriptBeforeTask:
+    info = user.info
+    if not info.if_script_before_task:
         return False, None
-    return True, info.ScriptBeforeTask
+    return True, info.script_before_task
 
 
 def script_after_task(user: Any) -> tuple[bool, Any]:
-    """``(Info.IfScriptAfterTask, Info.ScriptAfterTask)``；开关关着时不读路径。"""
+    """``(info.if_script_after_task, info.script_after_task)``；开关关着时不读路径。"""
 
-    info = user.Info
-    if not info.IfScriptAfterTask:
+    info = user.info
+    if not info.if_script_after_task:
         return False, None
-    return True, info.ScriptAfterTask
+    return True, info.script_after_task
 
 
 def proxy_times(user: Any) -> Any:
@@ -399,7 +392,7 @@ def proxy_times(user: Any) -> Any:
 
 
 def remained_day(user: Any) -> Any:
-    return user.Info.RemainedDay
+    return user.info.remained_day
 
 
 def last_proxy_date(user: Any) -> Any:
@@ -421,7 +414,7 @@ async def set_proxy_times(user: Any, value: int) -> None:
 
 
 async def set_remained_day(user: Any, value: int) -> None:
-    user.Info.RemainedDay = value
+    user.info.remained_day = value
     await user.commit()
 
 
@@ -477,7 +470,6 @@ __all__ = [
     "run_selection",
     "run_time_limit",
     "run_times_limit",
-    "runnable",
     "script_after_task",
     "script_before_task",
     "script_name",

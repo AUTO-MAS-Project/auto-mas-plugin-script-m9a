@@ -9,7 +9,7 @@
   官服、账号非空且没开「MAS 登录」时切号紧跟启动，账号填进它唯一的 input 选项；关闭放队尾。队列里有多个
   有效切号时先写一行再抛 ``M9ASplitRequiredError``，整个账号不跑。
 - :func:`settle_m9a_snapshot`：写 ``Task.TaskSnapshot`` 前按同一规则整理，返回整理后的快照与要并进
-  ``Info`` 的字段。
+  ``info`` 的字段。
 
 登录方式、账号这些值由调用方从配置里取好传进来；``log`` 写一行账号运行日志。
 """
@@ -55,7 +55,7 @@ def arrange_m9a_queue(
     """按 M9A 的固定顺序重排队列，返回新的列表与选项；不改入参。
 
     ``resource_name`` 是运行时实际生效的资源（脚本资源留空时已按控制器回落）；``login_mode`` 是
-    ``Run.LoginMode`` 去掉首尾空白；``user_account`` 是账号的 ``Info.Id`` 去掉首尾空白（队列里恰好一个
+    ``Run.LoginMode`` 去掉首尾空白；``user_account`` 是账号的 ``info.id`` 去掉首尾空白（队列里恰好一个
     有效切号时以队列里的为准）。
     """
 
@@ -118,12 +118,12 @@ def arrange_m9a_queue(
     elif account:
         if login_mode == LOGIN_MODE_MAS:
             log(
-                "[M9A] 已开启 MAS 登录：Info.Id 是 MAS 登录要选中的账号昵称，"
+                "[M9A] 已开启 MAS 登录：「账号」是 MAS 登录要选中的账号昵称，"
                 "不再加入切换账号"
             )
         else:
             log(
-                f"[M9A] 资源不是{OFFICIAL_RESOURCE_NAME}，Info.Id 只作备注，不自动切换账号"
+                f"[M9A] 资源不是{OFFICIAL_RESOURCE_NAME}，「账号」只作备注，不自动切换账号"
             )
 
     close = task_name_for_entry(interface_model, CLOSE_ENTRY)
@@ -147,9 +147,9 @@ def settle_m9a_snapshot(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """写 ``Task.TaskSnapshot`` 前按 ``managed.py`` 的规则整理。
 
-    返回（整理后的快照, 要写进 ``Info`` 的字段）。多个有效切号的保留态原样放行，
+    返回（整理后的快照, 要写进 ``info`` 的字段）。多个有效切号的保留态原样放行，
     备注只由启动整理写，这里不写（账号页上有常驻提示）。``user_info`` 是这次写入之后该账号
-    ``Info`` 的样子（``Id`` / ``Notes``）。
+    ``info`` 的样子（``id`` / ``notes``）。
     """
 
     entry_of, account_of = _entry_and_account_readers(interface_model)
@@ -161,8 +161,8 @@ def settle_m9a_snapshot(
     )
     change = settle_user_info(
         settlement,
-        account=str(user_info.get("Id") or ""),
-        notes=str(user_info.get("Notes") or ""),
+        account=str(user_info.get("id") or ""),
+        notes=str(user_info.get("notes") or ""),
         note_split=False,
     )
     return (

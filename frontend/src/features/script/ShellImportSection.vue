@@ -11,10 +11,13 @@ const props = defineProps<{
   t: PanelTranslator
   instances: MaaFWShellInstanceItem[]
   disabled: boolean
+  working: boolean
 }>()
+const emit = defineEmits<{ submit: [] }>()
 const selected = defineModel<string[]>('selected', { required: true })
 const importHotkeys = defineModel<boolean>('importHotkeys', { required: true })
 
+const locked = computed(() => props.disabled || props.working)
 const picked = computed(() => new Set(selected.value))
 const allPicked = computed(() => props.instances.every(item => picked.value.has(item.id)))
 const pickedHasHotkeys = computed(() =>
@@ -23,7 +26,7 @@ const pickedHasHotkeys = computed(() =>
 
 // 按列表顺序给出，账号也按这个顺序建
 const pick = (wanted: (item: MaaFWShellInstanceItem) => boolean) => {
-  if (!props.disabled) selected.value = props.instances.filter(wanted).map(item => item.id)
+  if (!locked.value) selected.value = props.instances.filter(wanted).map(item => item.id)
 }
 function toggleAll() {
   const all = allPicked.value
@@ -58,7 +61,7 @@ const describe = (item: MaaFWShellInstanceItem) =>
         <a-checkbox
           :checked="allPicked"
           :indeterminate="picked.size > 0 && !allPicked"
-          :disabled="disabled"
+          :disabled="locked"
           @change="toggleAll"
         >
           {{ t('shellImportSelectAll') }}
@@ -71,12 +74,12 @@ const describe = (item: MaaFWShellInstanceItem) =>
         v-for="item in instances"
         :key="item.id"
         class="m9a-shell-row"
-        :class="{ 'is-unpicked': !picked.has(item.id), 'is-disabled': disabled }"
+        :class="{ 'is-unpicked': !picked.has(item.id), 'is-disabled': locked }"
         @click="toggle(item.id)"
       >
         <a-checkbox
           :checked="picked.has(item.id)"
-          :disabled="disabled"
+          :disabled="locked"
           @click.stop
           @change="toggle(item.id)"
         />
@@ -95,14 +98,14 @@ const describe = (item: MaaFWShellInstanceItem) =>
         </div>
       </div>
     </div>
-    <a-checkbox
-      v-if="pickedHasHotkeys"
-      v-model:checked="importHotkeys"
-      class="m9a-shell-hotkeys"
-      :disabled="disabled"
-    >
-      {{ t('mfwHotkeyImportToScript') }}
-    </a-checkbox>
+    <div class="m9a-shell-actions">
+      <a-button :disabled="disabled || !picked.size" :loading="working" @click="emit('submit')">
+        {{ t('shellImportButton', { count: picked.size }) }}
+      </a-button>
+      <a-checkbox v-if="pickedHasHotkeys" v-model:checked="importHotkeys" :disabled="locked">
+        {{ t('mfwHotkeyImportToScript') }}
+      </a-checkbox>
+    </div>
   </SectionCard>
 </template>
 
@@ -177,7 +180,11 @@ const describe = (item: MaaFWShellInstanceItem) =>
   white-space: nowrap;
 }
 
-.m9a-shell-hotkeys {
+.m9a-shell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
   margin-top: 12px;
 }
 </style>

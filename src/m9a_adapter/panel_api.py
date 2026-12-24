@@ -316,7 +316,7 @@ async def other_queues(script: UserPanel, user_id: UUID):
         if uid == user_id:
             continue
         snapshot = public_queue_snapshot(json.loads(user.Task.TaskSnapshot), fields)
-        queues.append({"id": uid, "name": user.Info.Name, "snapshot": snapshot})
+        queues.append({"id": uid, "name": user.info.name, "snapshot": snapshot})
     return queues
 
 

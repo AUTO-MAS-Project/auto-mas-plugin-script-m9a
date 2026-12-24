@@ -277,37 +277,47 @@ test('更新失败后留着检查结果可以直接重试，检查失败才清�
   unmount()
 })
 
-test('引导末步：导入一次后再点只离开，不重复建账号', async () => {
-  const shells = [
-    { id: 'a', name: '甲', userName: '甲', source: 'MXU' },
-    { id: 'b', name: '乙', userName: '乙', source: 'MXU' },
-  ]
+test('引导末步：导入后留在本页，建成的从列表去掉，没建成的可以再试', async () => {
+  const shells = ['a', 'b', 'c'].map(id => ({ id, name: id, userName: id, source: 'MXU' }))
   const imported = []
-  const { page, unmount } = mount({
+  const { page, notices, unmount } = mount({
     routes: {
       'POST /shell': () => ({ data: shells }),
       'POST /shell/import': ({ instances }) => {
         imported.push(instances)
+        if (imported.length === 3) throw new Error('连不上')
         return {
-          data: instances.map(id => ({ instanceId: id, success: true, userId: id, name: id })),
+          data: instances.map(id =>
+            id === 'b' && imported.length === 1
+              ? { instanceId: id, success: false, error: '写入失败' }
+              : { instanceId: id, success: true, userId: id, name: id }
+          ),
         }
       },
     },
   })
-  const left = []
-  const shell = useShellImport(page, async to => {
-    left.push(to)
-    return left.length > 1
-  })
+  const shell = useShellImport(page)
+  await shell.scan()
+  assert.deepEqual(shell.selected.value, ['a', 'b', 'c'])
+  shell.selected.value = ['a', 'b']
   await shell.scan()
   assert.deepEqual(shell.selected.value, ['a', 'b'])
-  shell.selected.value = ['b']
-  await shell.scan()
+
+  await shell.submit()
+  assert.deepEqual(notices.at(-1), ['success', 'shellImportDone'])
+  assert.equal(globalThis.toasts.length, 1)
+  assert.deepEqual(shell.instances.value.map(item => item.id), ['b', 'c'])
   assert.deepEqual(shell.selected.value, ['b'])
-  shell.selected.value = ['a', 'b']
-  await shell.complete()
-  await shell.complete()
-  assert.deepEqual(imported, [['a', 'b']])
-  assert.deepEqual(left, ['list', 'list'])
+  await shell.submit()
+  // 再回到这一步也不重新列出导入过的
+  await shell.scan()
+  assert.deepEqual(shell.instances.value.map(item => item.id), ['c'])
+  await shell.submit()
+  assert.equal(imported.length, 2)
+  shell.selected.value = ['c']
+  await shell.submit()
+  assert.deepEqual(notices.at(-1), ['error', 'shellImportAllFailedWithReason'])
+  assert.deepEqual(imported, [['a', 'b'], ['b'], ['c']])
+  assert.equal(shell.working.value, false)
   unmount()
 })

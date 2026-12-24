@@ -4,11 +4,11 @@
 
 """M9A 托管与账号配置（插件版）。
 
-字段从宿主 ``app/models/config/script.py`` 的 ``MaaFWUserConfig`` / ``MaaFWConfig`` 原样切片而来，再把
-``M9AUserConfig`` / ``M9AConfig`` 的覆盖展开进去（``Info.Name`` 默认值、``Run.LoginMode``、
-``Run.TaskTimeLimitOverrides`` 默认值、``Game.WaitTime=15``），不再继承 MaaFW 的类。基类换成 SDK 的
-``UserEntry`` / ``ScriptEntry``；账号集合 ``UserData`` 改名 ``users``（旧配置在激活时迁移）；``info.name``、
-``info.enabled`` 是指向业务字段的虚拟字段。类名不能改：项目更新按 ``type(config).__name__`` 推 kind。
+账号的 ``info`` / ``notify`` 按宿主规范用小写字段，正式版存的大写字段由 ``legacy()`` 搬过来。账号的其余
+分组和托管的字段从宿主 ``app/models/config/script.py`` 的 ``MaaFWUserConfig`` / ``MaaFWConfig`` 原样切片而来，
+再把 M9A 的覆盖展开进去（``Info.Name`` 默认值、``Run.LoginMode``、``Run.TaskTimeLimitOverrides`` 默认值、
+``Game.WaitTime=15``），不再继承 MaaFW 的类。基类换成 SDK 的 ``UserEntry`` / ``ScriptEntry``；账号集合
+``UserData`` 改名 ``users``（旧配置在激活时迁移）。类名不能改：项目更新按 ``type(config).__name__`` 推 kind。
 """
 
 from __future__ import annotations
@@ -45,26 +45,26 @@ from auto_mas_core.host.config_types import (
     FilePath,
     JsonDictString,
     JsonListString,
+    WindowsNameString,
     path_policy,
 )
 from auto_mas_core.host.models_config_queue import Webhook
 from auto_mas_core.host.models_config_shared import (
-    AccountNameFields,
     AccountRunFields,
     AccountRunStatusFields,
-    AccountScriptHookFields,
     local_timezone,
     none_as,
 )
 from maafw_interface.host.account_tags import account_tags
 from pydantic import Field
 
-# 业务分组 ``Info`` / ``Notify`` 与 SDK 基类上的同名属性（宿主元数据分组的类）重名，pydantic 每建一次类就
-# 报一条「shadows an attribute in parent」。字段名就是落盘与接口里的键，不能改；基类那两个属性也不归我们管。
-# 只按本模块两个类名精确过滤这一条，别的类的同类警告照常报。
+type _Unused = Annotated[Virtual[str], ui(visibility=UiVisibility.HIDE)]
+
+# 托管的分组 ``Info`` 与 SDK 基类上的同名属性（宿主元数据分组的类）重名，pydantic 每建一次类就报一条
+# 「shadows an attribute in parent」。分组名就是落盘与接口里的键，只按类名精确过滤这一条，别的类照常报。
 warnings.filterwarnings(
     "ignore",
-    message=r'Field name "(Info|Notify)" in "M9A(User)?Config" shadows an attribute in parent',
+    message=r'Field name "Info" in "M9AConfig" shadows an attribute in parent',
     category=UserWarning,
 )
 
@@ -77,7 +77,7 @@ _M9A_TASK_TIME_LIMIT_OVERRIDES = '{"自动深眠": 60, "自动醒梦": 60}'
 class M9AUserConfig(UserEntry):
     """M9A 账号配置。
 
-    ``Info.Id`` 在这里不只是备注：脚本资源为官服且账号非空时，运行前会自动插入
+    ``info.id`` 在这里不只是备注：脚本资源为官服且账号非空时，运行前会自动插入
     「切换账号」任务（见 ``arrange.arrange_m9a_queue``）。
     """
 
@@ -112,41 +112,68 @@ class M9AUserConfig(UserEntry):
 
     Device: DeviceFields = Field(default_factory=DeviceFields)
 
-    class InfoFields(AccountNameFields, AccountScriptHookFields):
-        Id: Annotated[str, legacy(group="Info", name="Account"), encrypted()] = Field(
-            default_factory=lambda: "",
-            description="由 M9A 登录时填游戏账号；由 MAS 登录 B 服时填登录记录里的完整昵称",
+    # description 会在界面上显示成问号，正式版没有说明的字段只写注释。
+    class InfoFields(UserEntry.Info):
+        # M9A 没有配置来源和计划表，遮住基类字段后宿主就不显示对应的区域。
+        config_path: _Unused = None
+        mode: _Unused = None
+        if_quick_config: _Unused = None
+        plan_id: _Unused = None
+
+        name: Annotated[WindowsNameString, legacy(group="Info", name="Name")] = "新账号"
+
+        enabled: Annotated[bool, legacy(group="Info", name="Status")] = True
+
+        remained_day: Annotated[
+            int,
+            Field(ge=-1, le=9999),
+            none_as(-1),
+            legacy(group="Info", name="RemainedDay"),
+        ] = Field(default=-1, description="账号剩余的有效天数，「-1」表示无限")
+
+        notes: Annotated[
+            str, ui(widget="textarea"), legacy(group="Info", name="Notes")
+        ] = "无"
+
+        # 由 M9A 登录时填游戏账号；由 MAS 登录 B 服时填登录记录里的完整昵称。
+        id: Annotated[
+            str,
+            legacy(group="Info", name="Id"),
+            legacy(group="Info", name="Account"),
+            encrypted(),
+        ] = ""
+
+        # 仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务。
+        password: Annotated[str, legacy(group="Info", name="Password"), encrypted()] = (
+            ""
         )
 
-        Password: Annotated[str, encrypted()] = Field(
-            default_factory=lambda: "",
-            description="密码信息，仅用于 AUTO-MAS 记录，不自动传入 MaaFW 任务",
-        )
+        if_script_before_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptBeforeTask")
+        ] = Field(default=False, description="在任务执行前运行自定义脚本")
 
-    Info: InfoFields = Field(default_factory=InfoFields)
+        script_before_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptBeforeTask")
+        ] = None
 
-    class NotifyFields(ConfigGroup):
-        Enabled: bool = Field(default_factory=lambda: False, description="是否启用通知")
+        if_script_after_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptAfterTask")
+        ] = Field(default=False, description="在任务执行后运行自定义脚本")
 
-        IfSendMail: bool = Field(
-            default_factory=lambda: False, description="是否发送邮件"
-        )
+        script_after_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptAfterTask")
+        ] = None
 
-        IfSendStatistic: bool = Field(
-            default_factory=lambda: False, description="是否发送统计信息"
-        )
+    info: InfoFields = Field(default_factory=InfoFields)  # pyright: ignore[reportIncompatibleVariableOverride]
 
-        IfServerChan: bool = Field(
-            default_factory=lambda: False, description="是否启用 Server 酱"
-        )
+    class NotifyFields(UserEntry.Notify):
+        if_send_statistic: Annotated[
+            bool,
+            legacy(group="Notify", name="IfSendStatistic"),
+            ui(visibility=lambda entry: entry._notify_visibility()),
+        ] = False
 
-        ServerChanKey: str = Field(
-            default_factory=lambda: "", description="Server 酱密钥"
-        )
-
-        ToAddress: str = Field(default_factory=lambda: "", description="收件地址")
-
-    Notify: NotifyFields = Field(default_factory=NotifyFields)
+    notify: NotifyFields = Field(default_factory=NotifyFields)  # pyright: ignore[reportIncompatibleVariableOverride]
 
     class TaskFields(ConfigGroup):
         SelectedPreset: str = Field(
@@ -161,7 +188,9 @@ class M9AUserConfig(UserEntry):
         )
 
     Task: TaskFields = Field(default_factory=TaskFields)
-    Notify_CustomWebhooks: ConfigCollection[Webhook] = collection(Webhook)
+    custom_webhooks: Annotated[
+        ConfigCollection[Webhook], legacy(group="", name="Notify_CustomWebhooks")
+    ] = collection(Webhook)
 
     def getTags(self) -> str:
         """生成 MaaFW 账号标签列表"""
@@ -169,16 +198,9 @@ class M9AUserConfig(UserEntry):
             last_status=self.Data.LastProxyStatus,
             last_proxy_date=self.Data.LastProxyDate,
             proxy_times=self.Data.ProxyTimes,
-            remained_day=self.Info.RemainedDay,
-            notes=self.Info.Notes,
+            remained_day=self.info.remained_day,
+            notes=self.info.notes,
         )
-
-    @virtual_field("Info.Tag")
-    def compute_Info_Tag(self):
-        try:
-            return self.getTags()
-        except Exception as exc:
-            return str(exc)
 
     @virtual_field("info.tags")
     def compute_tags(self) -> list[TagItem]:
@@ -186,32 +208,6 @@ class M9AUserConfig(UserEntry):
             return [TagItem.model_validate(tag) for tag in json.loads(self.getTags())]
         except Exception as exc:
             return [TagItem(text=str(exc), color="red")]
-
-    class Metadata(UserEntry.Info):
-        id: Annotated[Virtual[str], ui(secret=True)] = None
-        password: Annotated[Virtual[str], ui(secret=True)] = None
-        name: Virtual[str] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-        enabled: Virtual[bool] = None  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    info: Metadata = Field(default_factory=Metadata)  # pyright: ignore[reportIncompatibleVariableOverride]
-
-    @virtual_field("info.name")
-    def plugin_name(self):
-        """向宿主提供账号名称（业务字段 ``Info.Name``）。"""
-        return self.Info.Name
-
-    @virtual_field("info.id")
-    def plugin_id(self) -> str:
-        return self.Info.Id
-
-    @virtual_field("info.password")
-    def plugin_password(self) -> str:
-        return self.Info.Password
-
-    @virtual_field("info.enabled")
-    def plugin_enabled(self):
-        """向宿主提供账号启用状态（业务字段 ``Info.Status``）。"""
-        return self.Info.Status
 
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """整理并加密明确提交的任务快照，再原子写回账号配置。"""
@@ -227,7 +223,7 @@ class M9AUserConfig(UserEntry):
         if not isinstance(script, M9AConfig):
             raise ValueError("找不到账号所属托管")
         old_snapshot = self.Task.TaskSnapshot
-        old_account = (self.Info.Id, self.Info.Notes, script.Run.LoginMode)
+        old_account = (self.info.id, self.info.notes, script.Run.LoginMode)
         source = (
             script.Info.Path,
             script.Embedded.ImportedAt,
@@ -239,9 +235,9 @@ class M9AUserConfig(UserEntry):
             self,
             snapshot=other.Task.TaskSnapshot,
             incoming_info={
-                name: getattr(other.Info, name)
-                for name in ("Id", "Notes")
-                if name in other.Info.model_fields_set
+                name: getattr(other.info, name)
+                for name in ("id", "notes")
+                if name in other.info.model_fields_set
             },
         )
         async with config_manager.transaction():
@@ -249,7 +245,7 @@ class M9AUserConfig(UserEntry):
                 self.deleted
                 or script.deleted
                 or self.Task.TaskSnapshot != old_snapshot
-                or (self.Info.Id, self.Info.Notes, script.Run.LoginMode) != old_account
+                or (self.info.id, self.info.notes, script.Run.LoginMode) != old_account
                 or source
                 != (
                     script.Info.Path,
@@ -262,8 +258,8 @@ class M9AUserConfig(UserEntry):
             other.Task.TaskSnapshot = snapshot
             if info_updates:
                 for name, value in info_updates.items():
-                    setattr(other.Info, name, value)
-                other.Info = other.Info
+                    setattr(other.info, name, value)
+                other.info = other.info
             await super().update(other, check_visibility=check_visibility)
 
 
@@ -271,7 +267,7 @@ class M9AConfig(ScriptEntry):
     """M9A 托管配置。
 
     字段集与 MaaFW 托管一致；差别只有默认托管名、B 服登录方式、内置的按任务单任务时限、启动等待时间，
-    以及运行前的队列装饰（启动 / 关闭游戏首尾、``Info.Id`` 绑定切号，见 ``arrange``）。
+    以及运行前的队列装饰（启动 / 关闭游戏首尾、``info.id`` 绑定切号，见 ``arrange``）。
     """
 
     related_config: ClassVar = {}

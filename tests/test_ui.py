@@ -26,7 +26,7 @@ from maafw_interface.native.layout import view_dir
 
 import m9a_adapter
 from m9a_adapter import panel_api, services, shell_api
-from m9a_adapter.config import M9AConfig, M9AUserConfig
+from m9a_adapter.config import M9AConfig
 from m9a_adapter.plugin import OWNER
 from m9a_adapter.plugin import Plugin as Adapter
 
@@ -34,42 +34,6 @@ NAME = "m9a_adapter"
 SOURCE = Path(__file__).resolve().parents[1]
 PACKAGE = Path(m9a_adapter.__file__).resolve().parent
 LOCALES = ("zh-CN", "en-US", "ja-JP")
-
-
-@pytest.mark.asyncio
-async def test_script_list_metadata():
-    script = M9AConfig.build(Info={"ProjectLabel": "M9A test"})
-    assert script.model_dump()["info"]["project_label"] == "M9A test"
-
-    user = M9AUserConfig.build()
-    await user.activate()
-    await user.update(
-        M9AUserConfig.build(
-            Info={"Id": "target", "Password": "example", "Notes": "test"}
-        )
-    )
-    data = user.model_dump()
-    info = data["info"]
-    assert (info["id"], info["password"]) == ("target", "example")
-    assert info["tags"] == json.loads(data["Info"]["Tag"])
-    assert [tag["text"] for tag in info["tags"]] == [
-        "上次：未运行",
-        "任务：未代理",
-        "剩余天数：无期限",
-        "备注：test",
-    ]
-    saved = user.model_dump(context={"audience": "persist"})
-    assert {"id", "password", "tags"}.isdisjoint(saved["info"])
-
-
-def test_script_list_tag_error(monkeypatch):
-    def fail(self):
-        raise ValueError("tag error")
-
-    monkeypatch.setattr(M9AUserConfig, "getTags", fail)
-    data = M9AUserConfig.build().model_dump()
-    assert data["info"]["tags"] == [{"text": "tag error", "color": "red"}]
-    assert data["Info"]["Tag"] == "tag error"
 
 
 async def mount_frontend(monkeypatch, *, script_payload=None):
@@ -155,15 +119,12 @@ async def test_built_panels_served_for_native_mount(monkeypatch):
                 "sourceHint",
                 "LoginMode",
                 "GameUpdateMode",
-                "accountRecordHint",
                 "accountRecordPlaceholder",
                 "managedTaskWarning",
             )
         )
-        assert (
-            messages["plugins"][NAME]["user"]["config"]["Info"]["Id"]["tip"]
-            == panel["accountRecordHint"]
-        )
+        account = messages["plugins"][NAME]["user"]["config"]["info"]["id"]
+        assert account["label"] and account["tip"]
 
 
 @pytest.mark.asyncio

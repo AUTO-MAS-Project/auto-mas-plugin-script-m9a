@@ -25,20 +25,14 @@ const page = useScriptPage(panel)
 const { t, disabled, preview, env } = page
 
 const isSetup = panel.surface === 'setup'
-// 旧宿主不给收尾接口，「完成」仍由宿主画
-const finish = isSetup ? panel.takeOverSetup?.() : undefined
 const step = ref(0)
 const steps = computed(() => SECTIONS.map(({ title }) => ({ title: t(title) })))
 // 没读到项目，后面几步全是空的；环境没装好，配完了也跑不起来
 const canLeave = computed(() => step.value > 0 || (preview.value !== null && env.ready.value))
 
-const shell = finish && useShellImport(page, finish)
-const shellShown = computed(
-  () =>
-    step.value === LAST_STEP && Boolean(shell?.instances.value.length) && !shell?.destination.value
-)
+const shell = useShellImport(page)
 watch(step, value => {
-  if (value === LAST_STEP) void shell?.scan()
+  if (value === LAST_STEP) void shell.scan()
 })
 </script>
 
@@ -53,28 +47,23 @@ watch(step, value => {
     </div>
 
     <ShellImportSection
-      v-if="shell && shellShown"
+      v-if="step === LAST_STEP && shell.instances.value.length"
       v-model:selected="shell.selected.value"
       v-model:import-hotkeys="shell.importHotkeys.value"
       :t="t"
       :instances="shell.instances.value"
-      :disabled="disabled || shell.working.value"
+      :disabled="disabled"
+      :working="shell.working.value"
+      @submit="shell.submit"
     />
 
+    <!-- 「完成」由宿主画在下面：保存后打开第一个账号 -->
     <div v-if="isSetup" class="m9a-setup-actions">
-      <a-button v-if="step > 0" :disabled="shell?.working.value" @click="step -= 1">
+      <a-button v-if="step > 0" @click="step -= 1">
         {{ t('previousStep') }}
       </a-button>
       <a-button v-if="step < LAST_STEP" type="primary" :disabled="!canLeave" @click="step += 1">
         {{ t('next') }}
-      </a-button>
-      <a-button
-        v-else-if="shell"
-        type="primary"
-        :loading="shell.working.value"
-        @click="shell.complete"
-      >
-        {{ shell.label.value }}
       </a-button>
     </div>
   </div>
@@ -91,6 +80,8 @@ watch(step, value => {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 12px;
+  /* 宿主把整行的「完成」画在紧接着的下面，留出间距才不会和这一排贴在一起 */
+  margin-bottom: 20px;
   padding-top: 20px;
   border-top: 1px solid var(--ant-color-border-secondary);
 }

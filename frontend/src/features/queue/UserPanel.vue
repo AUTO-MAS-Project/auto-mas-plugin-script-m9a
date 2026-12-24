@@ -679,7 +679,11 @@ function commitLabel() {
           />
         </a-spin>
       </div>
-      <NoData v-else-if="!preview" :description="t('projectRequired')" class="task-empty" />
+      <NoData v-else-if="!preview" :description="t('projectRequired')" class="task-empty">
+        <a-button v-if="panel.openScriptSettings" @click="panel.openScriptSettings()">
+          {{ t('openScriptSettings') }}
+        </a-button>
+      </NoData>
 
       <a-row
         v-else

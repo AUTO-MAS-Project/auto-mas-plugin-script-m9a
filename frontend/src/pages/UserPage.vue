@@ -18,17 +18,14 @@ const extraFields = computed<BasicInfoExtraField[]>(() => {
   void locale.value
   return [
     {
-      field: 'Id',
+      field: 'id',
       type: 'text',
-      label: t('panel.accountRecordLabel'),
-      hint: t('panel.accountRecordHint'),
       placeholder: t('panel.accountRecordPlaceholder'),
       grid: { xs: 24, md: 8 },
     },
     {
-      field: 'Password',
+      field: 'password',
       type: 'password',
-      hint: '',
       placeholder: t('panel.passwordRecordPlaceholder'),
       grid: { xs: 24, md: 8 },
     },

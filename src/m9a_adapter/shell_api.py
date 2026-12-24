@@ -137,7 +137,7 @@ def _scan_first_root(roots: list[Path]) -> tuple[Path | None, list[ShellInstance
 
 
 def _existing_user_names(script_config: M9AConfig) -> list[str]:
-    return [str(user.Info.Name or "") for _, user in script_config.users.items()]
+    return [str(user.info.name or "") for _, user in script_config.users.items()]
 
 
 def _interface_name(items: list[Any], raw: str) -> str:
@@ -418,7 +418,7 @@ async def apply_shell_instance_to_user(
         instanceId=instance.id,
         instanceName=instance.name,
         userId=str(user_id),
-        name=str(user.Info.Name or ""),
+        name=str(user.info.name or ""),
     )
     plan = await _plan_import(instance, context, result)
     if plan is None:
@@ -518,10 +518,9 @@ async def _import_one(
         logger.warning(f"导入外壳配置实例 {instance.id} 时新增账号失败：{exc}")
         result.error = f"新增用户失败: {exc}"
         return result
-    # 只写名字：Info.Controller / Info.Resource 保持空串，与账号页保存的形状一致——
-    # 运行器与账号页都只看托管级的这两项，写进账号配置没有作用。
+    # 只写名字：控制方式和资源在托管上，账号没有这两项。
     update: dict[str, dict[str, Any]] = {
-        "Info": {"Name": user_name},
+        "info": {"name": user_name},
         "Task": _task_update(plan),
     }
     try:
