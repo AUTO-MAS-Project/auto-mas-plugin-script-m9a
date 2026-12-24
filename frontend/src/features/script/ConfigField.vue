@@ -3,7 +3,7 @@ import { selectPopup } from '../../shared/popup'
 import type { PluginPanelContext, PluginPanelValue } from '@auto-mas/host'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
-import { requireSaved } from '../../shared/requireSaved'
+import { useRequireSaved } from '../../shared/requireSaved'
 import { computed, ref, watch } from 'vue'
 import { FolderOpenOutlined, QuestionCircleOutlined } from '@ant-design/icons-vue'
 import { SwitchTile } from '@auto-mas/ui'
@@ -22,6 +22,7 @@ const props = defineProps<{
 }>()
 
 const t = panelTranslator(props.panel)
+const requireSaved = useRequireSaved(t)
 const { run, disabled } = useOperationFeedback()
 const currentValue = computed(() => {
   void props.panel.configRevision.value

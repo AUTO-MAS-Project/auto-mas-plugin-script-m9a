@@ -1,4 +1,5 @@
 {
+  "plugins.m9a_adapter.panel.saveFailed": "保存失败",
   "plugins.m9a_adapter.panel.unsupportedController": "请使用项目原生界面",
   "plugins.m9a_adapter.panel.checkboxMin": "至少选择 {count} 项",
   "plugins.m9a_adapter.panel.checkboxMax": "最多选择 {count} 项",

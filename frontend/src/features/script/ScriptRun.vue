@@ -3,7 +3,7 @@ import { selectPopup } from '../../shared/popup'
 import type { PluginPanelContext } from '@auto-mas/host'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
-import { requireSaved } from '../../shared/requireSaved'
+import { useRequireSaved } from '../../shared/requireSaved'
 import { computed, reactive, ref, watch } from 'vue'
 import { SettingOutlined } from '@ant-design/icons-vue'
 import { SectionCard } from '@auto-mas/ui'
@@ -25,6 +25,7 @@ const props = defineProps<{
 const { panel } = props
 const { run, disabled, working } = useOperationFeedback()
 const t = panelTranslator(panel)
+const requireSaved = useRequireSaved(t)
 const replayHint = computed(() =>
   panel.groups.value.find(group => group.name === 'Run')?.hints.find(
     hint => hint.field === 'failure_replay_enabled'

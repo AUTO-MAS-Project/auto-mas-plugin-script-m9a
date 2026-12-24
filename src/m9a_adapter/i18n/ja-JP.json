@@ -1,4 +1,5 @@
 {
+  "plugins.m9a_adapter.panel.saveFailed": "保存に失敗しました。",
   "plugins.m9a_adapter.panel.unsupportedController": "プロジェクトの標準画面を使用してください",
   "plugins.m9a_adapter.panel.checkboxMin": "{count} 個以上選択してください",
   "plugins.m9a_adapter.panel.checkboxMax": "{count} 個以下にしてください",

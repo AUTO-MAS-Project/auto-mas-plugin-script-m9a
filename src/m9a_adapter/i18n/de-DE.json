@@ -1,4 +1,5 @@
 {
+  "plugins.m9a_adapter.panel.saveFailed": "Änderungen konnten nicht gespeichert werden.",
   "plugins.m9a_adapter.panel.unsupportedController": "Eigene Schnittstelle des Projekts nutzen",
   "plugins.m9a_adapter.panel.checkboxMin": "Wählen Sie mindestens {count} Optionen",
   "plugins.m9a_adapter.panel.checkboxMax": "Wählen Sie nicht mehr als {count} Optionen",

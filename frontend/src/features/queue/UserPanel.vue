@@ -6,7 +6,7 @@ import type { PluginPanelContext } from '@auto-mas/host'
 import { provideOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
-import { requireSaved } from '../../shared/requireSaved'
+import { useRequireSaved } from '../../shared/requireSaved'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import draggable from 'vuedraggable'
 import { HistoryOutlined, PlusOutlined } from '@ant-design/icons-vue'
@@ -68,6 +68,7 @@ type Context = {
 const props = defineProps<{ panel: PluginPanelContext }>()
 const { panel } = props
 const t = panelTranslator(panel)
+const requireSaved = useRequireSaved(t)
 const { disabled, error, run, report } = provideOperationFeedback(
   () => panel.locked.value || panel.busy.value,
   message => panel.notify('error', message)
