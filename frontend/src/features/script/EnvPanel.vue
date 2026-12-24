@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed } from 'vue'
 import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   LoadingOutlined,
   ToolOutlined,
 } from '@ant-design/icons-vue'
+import { useLogScroll } from './useLogScroll'
 import type { ScriptPage } from './useScriptPage'
 
 /**
@@ -56,14 +57,7 @@ const agentsLine = computed(() => {
   return `${t('envReadyAgents')}: ${[...new Set(names)].join(t('maafwListSeparator'))}`
 })
 
-// 新日志或结论进来就贴到底部；用户手动往上翻时不打断
-const logBox = ref<HTMLElement>()
-watch([logs, agentsLine, statusText], async () => {
-  const box = logBox.value
-  const nearBottom = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40
-  await nextTick()
-  if (logBox.value && nearBottom) logBox.value.scrollTop = logBox.value.scrollHeight
-})
+const { logBox, onLogScroll } = useLogScroll([logs, agentsLine, statusText])
 </script>
 
 <template>
@@ -81,7 +75,7 @@ watch([logs, agentsLine, statusText], async () => {
         {{ t(tone === 'failed' ? 'envRetry' : 'prepareEnvironment') }}
       </a-button>
     </div>
-    <div ref="logBox" class="m9a-log-box">
+    <div ref="logBox" class="m9a-log-box" @scroll="onLogScroll">
       <div v-for="(line, index) in logs" :key="index" class="m9a-log-line">{{ line }}</div>
       <div v-if="agentsLine" class="m9a-log-line">{{ agentsLine }}</div>
       <div
