@@ -73,7 +73,7 @@
         <span class="shell-queue-import-dir" :title="shownDir">
           {{ t('shellQueueImportDir', { dir: shownDir }) }}
         </span>
-        <a-button type="link" size="small" :disabled="loading || applying" @click="pickDirectory">
+        <a-button type="link" size="small" :disabled="loading || working" @click="pickDirectory">
           {{ t('mfwHotkeyImportPickDir') }}
         </a-button>
       </div>
@@ -104,7 +104,8 @@ import type { PluginPanelContext } from '@auto-mas/host'
 import { useOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
-import { computed, ref, useId } from 'vue'
+import { computed, h, ref, useId } from 'vue'
+import { notification } from 'ant-design-vue'
 import { AppModal, NoData } from '@auto-mas/ui'
 import { ImportOutlined } from '@ant-design/icons-vue'
 import type {
@@ -118,14 +119,14 @@ import MaaFWQueueChips from './MaaFWQueueChips.vue'
 const props = defineProps<{
   panel: PluginPanelContext
   describe: (snapshot: MaaFWTaskSnapshot) => MaaFWQueueSource
-  replace: (source: MaaFWQueueSource) => Promise<boolean>
+  replace: (source: MaaFWQueueSource) => Promise<number>
   disabled: boolean
 }>()
 const emit = defineEmits<{
   imported: [snapshot: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>]
 }>()
 const { panel } = props
-const { run } = useOperationFeedback()
+const { run, working } = useOperationFeedback()
 const t = panelTranslator(panel)
 
 const userGroupName = useId()
@@ -138,12 +139,15 @@ const picked = ref('')
 const pickedDir = ref<string>()
 const users = ref<{ id: string; name: string; snapshot: MaaFWTaskSnapshot }[]>([])
 const instances = ref<MaaFWShellInstanceItem[]>([])
+// 队列为空（受管任务不算）的账号不列
 const userCandidates = computed(() =>
-  users.value.map(({ id, name, snapshot }) => ({
-    userId: id,
-    name,
-    ...props.describe(snapshot),
-  }))
+  users.value
+    .map(({ id, name, snapshot }) => ({
+      userId: id,
+      name,
+      ...props.describe(snapshot),
+    }))
+    .filter(candidate => candidate.chips.length > 0)
 )
 const pickedUser = computed(() =>
   userCandidates.value.find(item => item.userId === pickedUserId.value)
@@ -172,6 +176,7 @@ const canApply = computed(
   () =>
     !props.disabled &&
     !loading.value &&
+    !working.value &&
     (sourceKind.value === 'users'
       ? Boolean(pickedUser.value?.entries.length)
       : Boolean(picked.value))
@@ -194,12 +199,7 @@ async function loadSources() {
         }),
         readShell(),
       ])
-      if (
-        !userCandidates.value.some(candidate => candidate.entries.length) &&
-        instances.value.length
-      ) {
-        sourceKind.value = 'shell'
-      }
+      if (!userCandidates.value.length && instances.value.length) sourceKind.value = 'shell'
     })
   } finally {
     loading.value = false
@@ -234,7 +234,10 @@ async function apply() {
   try {
     await run(async () => {
       if (sourceKind.value === 'users') {
-        if (pickedUser.value && (await props.replace(pickedUser.value))) modalOpen.value = false
+        if (!pickedUser.value) return
+        const count = await props.replace(pickedUser.value)
+        panel.notify('success', t('shellQueueImportDone', { count }))
+        modalOpen.value = false
         return
       }
       const { data } = await requestEditor<{
@@ -247,12 +250,21 @@ async function apply() {
       if (!data.result.success || !data.snapshot)
         throw new Error(data.result.error || t('shellFailed'))
       emit('imported', data.snapshot, data.maskedGlobalInputs)
-      panel.notify('success', t('shellApplied'))
-      if (data.result.skipped?.length) {
-        panel.notify(
-          'warning',
-          t('unavailableSkipped') + ': ' + data.result.skipped.join(', ')
-        )
+      panel.notify(
+        'success',
+        t('shellQueueImportDone', { count: data.result.importedTaskCount ?? 0 })
+      )
+      const skipped = data.result.skipped ?? []
+      if (skipped.length) {
+        // 没导进来的要用户逐条补，不自动消失
+        notification.warning({
+          message: t('shellQueueImportSkippedTitle', { count: skipped.length }),
+          description: h(
+            'ul',
+            skipped.map(item => h('li', item))
+          ),
+          duration: 0,
+        })
       }
       modalOpen.value = false
     })

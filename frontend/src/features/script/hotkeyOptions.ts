@@ -102,6 +102,30 @@ export const collectHotkeyOptions = (
   return ranked.map(({ option }) => option)
 }
 
+/** 只在某个分支下才生效的 hotkey option → 生效条件；直接挂着的不在结果里 */
+export const collectHotkeyGates = (
+  previewData: MaaFWInterfacePreviewData | null,
+  controllerName: string,
+  resourceName: string
+): Record<string, MaaFWHotkeyGate> => {
+  if (!previewData) return {}
+  const { gates } = walkHotkeyOptions(previewData, controllerName, resourceName)
+  return Object.fromEntries(gates)
+}
+
+/** 弹窗副标题：展示的 option 所在的 setting 里只有一个带描述时用它，否则不显示 */
+export const hotkeySettingDescription = (
+  previewData: MaaFWInterfacePreviewData | null,
+  options: readonly MaaFWOptionInfo[]
+): string => {
+  const names = new Set(options.map(option => option.name))
+  const descriptions = (previewData?.settings ?? [])
+    .filter(setting => setting.option?.some(name => names.has(name)))
+    .map(setting => setting.description?.trim() ?? '')
+    .filter(Boolean)
+  return descriptions.length === 1 ? descriptions[0] : ''
+}
+
 /** 读 Game.Hotkeys；不是合法 JSON 或形状不对的部分一律当没有 */
 export const parseHotkeyMap = (value: string | null | undefined): MaaFWHotkeyMap => {
   let parsed: unknown
@@ -149,6 +173,17 @@ export type MaaFWHotkeyComboSummary =
   | { kind: 'all'; count: number }
   | { kind: 'mixed' }
 
+export const hotkeyComboSummary = (
+  options: readonly MaaFWOptionInfo[]
+): MaaFWHotkeyComboSummary => {
+  const counts = new Set(
+    options.flatMap(option => (option.hotkeys ?? []).map(field => field.modifierCount ?? 0))
+  )
+  if (counts.size === 0 || (counts.size === 1 && counts.has(0))) return { kind: 'none' }
+  if (counts.size === 1) return { kind: 'all', count: [...counts][0] }
+  return { kind: 'mixed' }
+}
+
 /**
  * 录到的组合键与项目要的修饰键个数对不上时的原因：项目 pipeline 只按得出 modifierCount 个修饰键，
  * 少了映射不出它要的占位符，多了运行时不会按下。对得上返回 null。
@@ -162,6 +197,21 @@ export const hotkeyModifierProblem = (
   if (pressed === required) return null
   return required === 0 ? 'single-key-only' : 'needs-modifiers'
 }
+
+/** 已改（与默认不同）的字段数 */
+export const countChangedHotkeys = (
+  options: readonly MaaFWOptionInfo[],
+  values: MaaFWHotkeyMap
+): number =>
+  options.reduce(
+    (total, option) =>
+      total +
+      (option.hotkeys ?? []).filter(field => {
+        const value = values[option.name]?.[field.name]
+        return Boolean(value) && !sameHotkey(value, field.default ?? '')
+      }).length,
+    0
+  )
 
 /**
  * 把弹窗里的值写回 Game.Hotkeys：只替换这次展示的 option 的条目（没展示的原样保留，资源切换

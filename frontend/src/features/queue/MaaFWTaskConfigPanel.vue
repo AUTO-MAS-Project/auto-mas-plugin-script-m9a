@@ -63,7 +63,6 @@
         :ok-text="t('ok')"
         :cancel-text="t('cancel')"
         :disabled="disabled"
-        :loading="working"
         :confirm="() => emit('deleteSelectedTask')"
       >
         <template #icon>
@@ -102,7 +101,6 @@
         :ok-text="t('ok')"
         :cancel-text="t('cancel')"
         :disabled="disabled"
-        :loading="working"
         :confirm="() => emit('deleteSelectedTask')"
       >
         <template #icon>
@@ -120,7 +118,6 @@
 <script setup lang="ts">
 import { panelTranslator } from '../../shared/translatePanel'
 import type { PluginPanelContext } from '@auto-mas/host'
-import { useOperationFeedback } from '../../shared/operationFeedback'
 import { computed } from 'vue'
 import { ConfirmActionButton, NoData } from '@auto-mas/ui'
 import { DeleteOutlined } from '@ant-design/icons-vue'
@@ -153,7 +150,6 @@ const props = defineProps<{
   disabled: boolean
   save: (values: Record<string, MaaFWTaskOptionValue>) => Promise<void>
 }>()
-const { working } = useOperationFeedback()
 
 const emit = defineEmits<{
   weekdaysUpdate: [taskId: string, weekdays: number[]]

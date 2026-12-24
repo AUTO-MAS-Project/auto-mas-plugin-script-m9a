@@ -17,7 +17,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 145,
+      "line": 151,
       "doc": ""
     },
     {
@@ -29,7 +29,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
       ],
-      "line": 139,
+      "line": 145,
       "doc": ""
     },
     {
@@ -41,7 +41,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 156,
+      "line": 162,
       "doc": ""
     },
     {
@@ -53,7 +53,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any] | None = None) -> dict[str, Any]: ..."
       ],
-      "line": 148,
+      "line": 154,
       "doc": ""
     },
     {
@@ -65,7 +65,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 153,
+      "line": 159,
       "doc": ""
     },
     {
@@ -77,7 +77,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 165,
+      "line": 171,
       "doc": ""
     },
     {
@@ -89,7 +89,7 @@
       "signature": [
         "def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 142,
+      "line": 148,
       "doc": ""
     },
     {
@@ -101,7 +101,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 159,
+      "line": 165,
       "doc": ""
     },
     {
@@ -113,7 +113,7 @@
       "signature": [
         "async def __call__(self, request: Mapping[str, Any]) -> dict[str, Any]: ..."
       ],
-      "line": 162,
+      "line": 168,
       "doc": ""
     }
   ],

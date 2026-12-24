@@ -7,11 +7,20 @@ import { provideOperationFeedback } from '../../shared/operationFeedback'
 import { panelTranslator } from '../../shared/translatePanel'
 import { requestEditor } from '../../shared/requestEditor'
 import { useRequireSaved } from '../../shared/requireSaved'
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  h,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  watch,
+  type VNodeChild,
+} from 'vue'
 import draggable from 'vuedraggable'
 import { HistoryOutlined, PlusOutlined } from '@ant-design/icons-vue'
 import { NoData, SectionCard } from '@auto-mas/ui'
-import ConfigField from '../script/ConfigField.vue'
+import MaaFWNewBadge from './MaaFWNewBadge.vue'
 import MaaFWQueueTaskRow from './MaaFWQueueTaskRow.vue'
 import MaaFWQueueContextBar from './MaaFWQueueContextBar.vue'
 import MaaFWQueueGlobalOptionsRow from './MaaFWQueueGlobalOptionsRow.vue'
@@ -21,6 +30,7 @@ import MaaFWGlobalOptionsPanel from './MaaFWGlobalOptionsPanel.vue'
 import MaaFWTaskConfigPanel from './MaaFWTaskConfigPanel.vue'
 import ShellQueueImportSection from './ShellQueueImportSection.vue'
 import { useQueueSources } from './useQueueSources'
+import type { MaaFWQueueSource } from './maafwQueueSource'
 import { buildMaaFWAssetUrl } from './maafwAsset'
 import { provideMaaFWAssets } from './queuePanel'
 import { queueCopyIndices, reorderVisibleQueue } from './maafwQueueOrder'
@@ -32,9 +42,13 @@ import {
 } from './maafwAddTaskMenu'
 import { accountOf } from './accountOf'
 import { isMaaFWTaskActiveFor } from './maafwHiddenTasks'
-import { getCheckboxCountState } from './maafwOptionConstraints'
-import { isMaaFWOptionActiveFor, resolveMaaFWCheckboxValue } from './maafwOptionValues'
-import { maafwMissingTaskName } from './maafwTaskChanges'
+import { findMaaFWCheckboxCountViolations, isMaaFWOptionActiveFor } from './maafwOptionValues'
+import { provideOptionDrafts } from './optionDrafts'
+import {
+  maafwMissingTaskName,
+  markMaaFWTasksSeen,
+  resolveMaaFWNewTaskNames,
+} from './maafwTaskChanges'
 import {
   buildMaaFWTaskInstanceIds,
   MAAFW_MAX_TASK_REPEAT_COUNT,
@@ -69,11 +83,13 @@ const props = defineProps<{ panel: PluginPanelContext }>()
 const { panel } = props
 const t = panelTranslator(panel)
 const requireSaved = useRequireSaved(t)
-const { disabled, error, run, report } = provideOperationFeedback(
+const { disabled, working, run, report } = provideOperationFeedback(
   () => panel.locked.value || panel.busy.value,
-  message => panel.notify('error', message)
+  message => panel.notify('error', message),
+  { lockWhileWorking: false }
 )
-const { locale } = panel
+const drafts = provideOptionDrafts()
+const scriptId = panel.target.scriptId!
 
 const context = shallowRef<Context>()
 let contextRequest = 0
@@ -100,7 +116,6 @@ const snapshot = computed(() =>
   )
 )
 
-const optionsRevision = ref(0)
 const selected = ref('')
 const globalSelected = ref(false)
 const templatesOpen = ref(false)
@@ -145,28 +160,58 @@ const available = computed(() =>
 
 type AddTaskOption = {
   value: string
-  label: string
-  searchText?: string
+  label: VNodeChild
+  searchText: string
   children?: AddTaskOption[]
 }
+
+// 用户没见过的任务（项目更新新增或改了 name）标 NEW，露过一次面下次进来就不再标。
+// 每次保存都会重读项目，只往里并，标记在这次停留期间一直在
+const newTaskNames = ref<ReadonlySet<string>>(new Set())
+watch(preview, data => {
+  if (!data) return
+  const names = resolveMaaFWNewTaskNames(
+    scriptId,
+    data.tasks.map(task => task.name)
+  )
+  newTaskNames.value = new Set([...newTaskNames.value, ...names])
+})
+const isNewTask = (task: MaaFWTaskInfo) => newTaskNames.value.has(task.name)
+const shownNewTasks = computed(() => available.value.filter(isNewTask).map(task => task.name))
+watch(shownNewTasks, names => markMaaFWTasksSeen(scriptId, names))
+
+/** 选项文字后面挂 NEW 标签（任务）或一个点（含新任务的分组） */
+const markedLabel = (text: string, dot: boolean) =>
+  h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, [
+    text,
+    h(MaaFWNewBadge, { dot }),
+  ])
 
 const addTaskOptions = computed<AddTaskOption[]>(() => {
   const groups = buildMaaFWAddTaskMenuGroups(available.value, preview.value?.groups ?? [])
   const leaf = (task: MaaFWTaskInfo) => {
-    const label = task.label || task.name
-    return { value: task.name, label, searchText: maafwAddTaskSearchText(task, label) }
+    const text = task.label || task.name
+    return {
+      value: task.name,
+      label: isNewTask(task) ? markedLabel(text, false) : text,
+      searchText: maafwAddTaskSearchText(task, text),
+    }
   }
   if (!groups.some(group => group.key !== MAAFW_ADD_TASK_UNGROUPED_KEY)) {
     return available.value.map(leaf)
   }
-  return groups.map(group => ({
-    value: group.key,
-    label: t('addTaskGroupCount', {
+  return groups.map(group => {
+    const text = t('addTaskGroupCount', {
       name: group.key === MAAFW_ADD_TASK_UNGROUPED_KEY ? t('addTaskUngrouped') : group.label,
       count: group.tasks.length,
-    }),
-    children: group.tasks.map(leaf),
-  }))
+    })
+    return {
+      value: group.key,
+      label: group.tasks.some(isNewTask) ? markedLabel(text, true) : text,
+      searchText: text,
+      children: group.tasks.map(leaf),
+    }
+  })
 })
 const addTaskSearch = { filter: matchesMaaFWAddTaskKeyword, matchInputWidth: false }
 
@@ -183,9 +228,7 @@ const visibleOrder = computed(() =>
   })
 )
 
-const copyIndices = computed(() =>
-  queueCopyIndices(snapshot.value.taskOrder, id => taskFor(id)?.name ?? maafwMissingTaskName(id))
-)
+const copyIndices = computed(() => queueCopyIndices(visibleOrder.value, taskTitle))
 const hiddenTaskNames = computed(() => {
   const shown = new Set(visibleOrder.value)
   return snapshot.value.taskOrder.filter(id => !shown.has(id)).map(taskTitle)
@@ -233,7 +276,7 @@ const unselectableNotices = computed(() => {
 const managedAlert = computed(() => {
   const ids = snapshot.value.taskOrder.filter(id => managed(taskFor(id)))
   if (!ids.length) return null
-  const separator = locale.value === 'en-US' ? ', ' : '、'
+  const separator = t('maafwUnselectableTaskSeparator')
   if (resourceName.value === context.value?.accountSwitchResource) {
     const accounts = ids.flatMap(id => {
       const task = taskFor(id)!
@@ -256,7 +299,18 @@ const managedAlert = computed(() => {
 })
 
 const selectedTask = computed(() => taskFor(selected.value))
-const hasGlobalOptions = computed(() => Boolean(preview.value?.globalOption.length))
+const hasGlobalOptions = computed(() =>
+  Boolean(
+    preview.value?.globalOption.some(name => {
+      const option = optionMap.value.get(name)
+      return (
+        option &&
+        option.type !== 'hotkey' &&
+        isMaaFWOptionActiveFor(option, controllerName.value, resourceName.value)
+      )
+    })
+  )
+)
 const globalPanelActive = computed(() => globalSelected.value && hasGlobalOptions.value)
 
 const sources = useQueueSources({
@@ -276,20 +330,39 @@ const { queueTemplates, presetTemplates, draft } = sources
 
 function applyTemplate(name: string) {
   return run(async () => {
-    const template = queueTemplates.value.find(item => item.name === name)
-    if (template && (await sources.replace(template))) templatesOpen.value = false
+    if (!(await sources.applyTemplate(name))) return
+    templatesOpen.value = false
+    selectFirstTask()
   })
 }
 
+async function replaceQueue(source: MaaFWQueueSource) {
+  const count = await sources.replace(source)
+  selectFirstTask()
+  return count
+}
+
+// 别的账号可能刚改过模板
+watch(templatesOpen, open => {
+  if (open) void sources.refreshTemplates().catch(report)
+})
+
 function applyPreset(name: string) {
   return run(async () => {
-    if (await sources.applyPreset(name)) templatesOpen.value = false
+    if (!(await sources.applyPreset(name))) return
+    templatesOpen.value = false
+    selectFirstTask()
   })
 }
 
 function selectTask(id: string) {
   globalSelected.value = false
   selected.value = id
+}
+
+// 整个队列换掉后，右栏从新队列的第一个任务看起
+function selectFirstTask() {
+  selectTask(visibleOrder.value[0] ?? '')
 }
 
 function onImported(value: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string, string[]>) {
@@ -301,7 +374,7 @@ function onImported(value: MaaFWTaskSnapshot, maskedGlobalInputs: Record<string,
       maskedGlobalInputs
     ),
   }
-  selectTask(visibleOrder.value[0] ?? '')
+  selectFirstTask()
 }
 
 function openRowMenu(id: string) {
@@ -320,8 +393,9 @@ const canDuplicate = computed(() => {
   )
 })
 
-watch(contextTaskId, id => {
-  if (!id) contextMenuOpen.value = false
+const contextRowShown = computed(() => visibleOrder.value.includes(contextTaskId.value))
+watch(contextRowShown, shown => {
+  if (!shown) contextMenuOpen.value = false
 })
 
 async function confirmRemove(id: string) {
@@ -358,17 +432,13 @@ const issueIds = computed(() => {
   for (const id of visibleOrder.value) {
     const task = taskFor(id)
     if (!task || snapshot.value.taskChecked[id] === false) continue
-    const values = snapshot.value.taskOptions[id] ?? {}
-    for (const optName of optionNamesFor(task, id)) {
-      const opt = optionMap.value.get(optName)
-      if (!opt || opt.type !== 'checkbox') continue
-      if (!isMaaFWOptionActiveFor(opt, controllerName.value, resourceName.value)) continue
-      const state = getCheckboxCountState(opt, resolveMaaFWCheckboxValue(opt, values[optName]))
-      if (state?.violation) {
-        set.add(id)
-        break
-      }
-    }
+    const violations = findMaaFWCheckboxCountViolations(
+      optionNamesFor(task, id),
+      optionMap.value,
+      snapshot.value.taskOptions[id],
+      { controllerName: controllerName.value, resourceName: resourceName.value }
+    )
+    if (violations.length) set.add(id)
   }
   return set
 })
@@ -379,14 +449,26 @@ watch(visibleOrder, order => {
 
 const unsubscribeReload = panel.onConfigReloaded(() => {
   importedSnapshot.value = undefined
-  optionsRevision.value += 1
-  contextMenuOpen.value = false
-  renameOpen.value = false
   void reload().catch(report)
 })
 onUnmounted(() => {
   contextRequest++
   unsubscribeReload()
+})
+
+// 离页前把没失焦的输入存上；不符合项目要求、存不进去的问一声。
+// 锁定或忙时宿主不让弹确认，直接放行，否则离不开页面
+panel.registerBeforeLeave?.(async ({ confirm }) => {
+  if (panel.locked.value || panel.busy.value) return true
+  if (await drafts.flush()) return true
+  const { confirmed } = await confirm({
+    title: t('unsavedTitle'),
+    message: t('unsavedMessage'),
+    confirmText: t('leavePage'),
+    cancelText: t('keepEditing'),
+    danger: true,
+  })
+  return confirmed
 })
 
 function taskTitle(id: string) {
@@ -429,7 +511,7 @@ onMounted(async () => {
   try {
     await run(reload)
     if (visibleOrder.value.length) selected.value = visibleOrder.value[0]
-    else if (preview.value?.globalOption.length) globalSelected.value = true
+    else if (hasGlobalOptions.value) globalSelected.value = true
   } finally {
     loadingContext.value = false
   }
@@ -464,6 +546,7 @@ function handleAddTask(path: string[] | undefined) {
     })
     globalSelected.value = false
     selected.value = ids[0]
+    newTaskNames.value = new Set([...newTaskNames.value].filter(name => name !== taskName))
   })
 }
 
@@ -549,15 +632,13 @@ function commitLabel() {
 
 <template>
   <a-form layout="vertical" class="m9a-panel">
-    <a-alert v-if="error" type="error" show-icon closable :message="error" @close="error = ''" />
-
     <SectionCard variant="plain" :title="t('taskQueueConfiguration')">
       <template #actions>
         <a-space>
           <ShellQueueImportSection
             :panel="panel"
             :describe="sources.describe"
-            :replace="sources.replace"
+            :replace="replaceQueue"
             :disabled="disabled || !preview"
             @imported="onImported"
           />
@@ -630,7 +711,10 @@ function commitLabel() {
                 class="add-task-cascader"
                 @change="handleAddTask"
               >
-                <template #suffixIcon><PlusOutlined /></template>
+                <template #suffixIcon>
+                  <MaaFWNewBadge v-if="shownNewTasks.length" />
+                  <PlusOutlined v-else />
+                </template>
               </a-cascader>
             </div>
           </div>
@@ -735,7 +819,6 @@ function commitLabel() {
           <MaaFWGlobalOptionsPanel
             v-if="hasGlobalOptions"
             v-show="globalPanelActive"
-            :key="'global-' + optionsRevision"
             :preview="preview"
             :values="snapshot.globalOptions ?? {}"
             :controller="controllerName"
@@ -744,7 +827,6 @@ function commitLabel() {
           />
           <MaaFWTaskConfigPanel
             v-show="!globalPanelActive"
-            :key="'task-' + optionsRevision"
             :panel="panel"
             :preview-data="preview"
             :selected-task="selectedTask"
@@ -771,7 +853,7 @@ function commitLabel() {
       :queue-templates="queueTemplates"
       :preset-templates="presetTemplates"
       :draft="draft"
-      :disabled="disabled"
+      :disabled="disabled || working"
       @apply-queue-template="applyTemplate"
       @apply-preset-template="applyPreset"
       @save-queue-template="sources.addTemplate"
@@ -799,29 +881,6 @@ function commitLabel() {
         @press-enter="commitLabel"
       />
     </a-modal>
-
-    <SectionCard variant="plain" :title="t('deviceOverrides')">
-      <a-row :gutter="24">
-        <a-col v-if="!controller || controller.type === 'Adb'" :xs="24" :md="12">
-          <ConfigField :panel="panel" group="Device" field="AdbAddress" />
-        </a-col>
-        <a-col
-          v-if="!controller || controller.type === 'Win32' || controller.type === 'Gamepad'"
-          :xs="24"
-          :md="12"
-        >
-          <ConfigField :panel="panel" group="Device" field="HWnd" kind="number" :min="0" />
-        </a-col>
-        <template v-if="!controller || controller.type === 'PlayCover'">
-          <a-col :xs="24" :md="12">
-            <ConfigField :panel="panel" group="Device" field="PlayCoverAddress" />
-          </a-col>
-          <a-col :xs="24" :md="12">
-            <ConfigField :panel="panel" group="Device" field="PlayCoverUuid" />
-          </a-col>
-        </template>
-      </a-row>
-    </SectionCard>
   </a-form>
 </template>
 
