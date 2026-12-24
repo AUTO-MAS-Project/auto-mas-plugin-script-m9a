@@ -113,15 +113,19 @@ export function useScriptPage(panel: PluginPanelContext) {
       resources.value[0]
   )
 
+  /** 已选的资源在新控制方式下还能用就留着，用不了才换成第一个，包名跟着新资源走 */
   function changeController(value: unknown) {
     const next = resolveController(String(value ?? ''))?.name ?? ''
     if (next === storedText('Info', 'Controller')) return
-    return run(() =>
-      save([
+    const options = resourcesFor(next)
+    const kept = options.some(item => item.name === storedText('Info', 'Resource'))
+    return run(async () => {
+      await save([
         ...changed('Info', 'Controller', next),
-        ...changed('Info', 'Resource', resourcesFor(next)[0]?.name ?? ''),
+        ...(kept ? [] : changed('Info', 'Resource', options[0]?.name ?? '')),
       ])
-    )
+      if (!kept) await syncPackageName(true)
+    })
   }
 
   function changeResource(value: unknown) {

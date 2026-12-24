@@ -156,11 +156,19 @@ test('读到项目后写回控制方式、资源、项目名、CDK 和包名，�
   assert.equal(page.env.outcome.value, 'cached')
   assert.equal(calls.filter(call => call === 'POST /environment').length, 1)
 
-  // 换资源时包名跟着换；换控制方式时资源一起换成它的第一个
+  // 换资源时包名跟着换
   await page.changeResource('bili')
   assert.deepEqual(saved.at(-1), ['Game.PackageName=com.bili'])
+  // 换控制方式：已选的资源还能用就留着，包名也不动
   await page.changeController('pc')
-  assert.deepEqual(saved.at(-1), ['Info.Controller=pc', 'Info.Resource=pc-only'])
+  assert.deepEqual(saved.at(-1), ['Info.Controller=pc'])
+  // 用不了才换成新控制方式的第一个，包名跟着换
+  await page.changeResource('pc-only')
+  await page.changeController('adb')
+  assert.deepEqual(saved.slice(-2), [
+    ['Info.Controller=adb', 'Info.Resource=official'],
+    ['Game.PackageName=com.official'],
+  ])
   assert.deepEqual(notices, [])
   unmount()
 })
