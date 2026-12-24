@@ -7,6 +7,9 @@ export interface MaaFWShellInstanceItem {
   source: string
   active?: boolean
   taskCount?: number
+  /** 实例的控制方式、资源，给人看的名字；取不到为空 */
+  controller?: string
+  resource?: string
   sourceDir?: string
   hotkeys?: Record<string, Record<string, string>>
 }
@@ -15,6 +18,8 @@ export interface MaaFWShellInstanceImportItem {
   instanceId: string
   instanceName?: string
   name?: string
+  /** 建成的账号 */
+  userId?: string
   success?: boolean
   importedTaskCount?: number
   skipped?: string[]
@@ -207,4 +212,56 @@ export interface MaaFWInterfacePreviewData {
   presets: MaaFWPresetInfo[]
   importCount: number
   agentCount: number
+}
+
+/** 导入到 AUTO-MAS 自己目录里的项目副本与它的来源 */
+export interface MaaFWEmbeddedStatus {
+  copyPath: string
+  copyHealthy: boolean
+  sourcePath: string
+  sourceExists: boolean
+  /** 跟随来源目录时上次同步的时间；没同步过为空 */
+  followSourceSyncedAt: string
+  /** 源码形态的项目始终跟随来源目录 */
+  sourceForm: boolean
+}
+
+/** 项目更新过程里的一条事件 */
+export interface MaaFWUpdateEvent {
+  stage: string
+  status?: string | null
+  message?: string | null
+  log?: string | null
+  logLevel?: string | null
+  percent?: number | null
+  downloadedBytes?: number | null
+  totalBytes?: number | null
+  speedBytesPerSec?: number | null
+  packageKind?: string | null
+  appliedFiles?: number | null
+  totalFiles?: number | null
+  extractedFiles?: number | null
+  extractTotalFiles?: number | null
+  extractedBytes?: number | null
+  extractTotalBytes?: number | null
+}
+
+export interface MaaFWUpdateData {
+  updated: boolean
+  /** 有可以直接装的更新包 */
+  installable: boolean
+  latestVersion: string | null
+  /** 实际选用的下载来源 */
+  source: string | null
+  versionName: string | null
+  cdkStatus: string | null
+  cdkMessage: string | null
+}
+
+/** 当前或最近一次手动更新，只留在后端进程里 */
+export interface MaaFWUpdateJob {
+  state: 'idle' | 'running' | 'finished'
+  jobId: string | null
+  events: MaaFWUpdateEvent[]
+  result: { code: number; message: string; data: MaaFWUpdateData | null } | null
 }

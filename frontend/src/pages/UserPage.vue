@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
 import { computed } from 'vue'
-import { type BasicInfoExtraField, BasicInfoBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
+import {
+  type BasicInfoExtraField,
+  BasicInfoBlock,
+  GameBindingBlock,
+  NotifyBlock,
+  ScriptHooksBlock,
+} from '@auto-mas/blocks'
 import UserPanel from '../features/queue/UserPanel.vue'
 
 const props = defineProps<{ panel: PluginPanelContext }>()
@@ -12,16 +18,16 @@ const extraFields = computed<BasicInfoExtraField[]>(() => {
   void locale.value
   return [
     {
-      field: 'Id',
+      field: 'id',
       type: 'text',
-      label: t('panel.accountRecordLabel'),
-      hint: t('panel.accountRecordHint'),
       placeholder: t('panel.accountRecordPlaceholder'),
+      grid: { xs: 24, md: 8 },
     },
     {
-      field: 'Password',
+      field: 'password',
       type: 'password',
       placeholder: t('panel.passwordRecordPlaceholder'),
+      grid: { xs: 24, md: 8 },
     },
   ]
 })
@@ -29,6 +35,7 @@ const extraFields = computed<BasicInfoExtraField[]>(() => {
 
 <template>
   <div class="m9a-page">
+    <GameBindingBlock :panel="panel" />
     <BasicInfoBlock :panel="panel" :extra-fields="extraFields" />
     <UserPanel :panel="panel" />
     <ScriptHooksBlock :panel="panel" />

@@ -252,6 +252,39 @@ export const isStorableHotkey = (value: string): boolean => {
   )
 }
 
+// ---- 显示 ----
+
+const DISPLAY_NAMES: Record<string, string> = {
+  Minus: '-',
+  Equals: '=',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  BracketLeft: '[',
+  BracketRight: ']',
+  Grave: '`',
+  Escape: 'Esc',
+  Left: '←',
+  Right: '→',
+  Up: '↑',
+  Down: '↓',
+  NumpadAdd: 'Num +',
+  NumpadSubtract: 'Num -',
+  NumpadMultiply: 'Num *',
+  NumpadDivide: 'Num /',
+  NumpadDecimal: 'Num .',
+}
+
+/** 键帽上显示的文字（存储名不变） */
+export const displayKey = (name: string): string => {
+  const numpadDigit = /^Numpad([0-9])$/.exec(name)
+  if (numpadDigit) return `Num ${numpadDigit[1]}`
+  return DISPLAY_NAMES[name] ?? name
+}
+
 // ---- 录制 ----
 
 export type HotkeyEventResult =

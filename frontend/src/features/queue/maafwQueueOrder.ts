@@ -8,7 +8,7 @@ export function reorderVisibleQueue(
   return order.map(id => (slots.has(id) ? reordered[index++] : id))
 }
 
-/** 副本编号取整个队列的同名实例顺序，切换资源不会改变编号。 */
+/** 副本编号按队列里看得见的那些行、按显示出来的名字编：改了名就不再算同一组，隐藏的不占号。 */
 export function queueCopyIndices(order: readonly string[], nameOf: (id: string) => string) {
   const groups = new Map<string, string[]>()
   for (const id of order) {

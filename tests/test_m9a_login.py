@@ -110,7 +110,7 @@ def _login_frames(monkeypatch, device, frames, *, enabled=True):
                 Run=SimpleNamespace(LoginMode="Mas"),
                 Game=SimpleNamespace(WaitTime=60),
             ),
-            user_config=SimpleNamespace(Info=SimpleNamespace(Id="豆芽01")),
+            user_config=SimpleNamespace(info=SimpleNamespace(id="豆芽01")),
             resource_name="B 服",
             package_name=login.BILIBILI_PACKAGE,
             adb_path="adb",

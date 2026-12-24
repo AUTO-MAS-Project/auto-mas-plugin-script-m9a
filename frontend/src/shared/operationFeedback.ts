@@ -1,8 +1,7 @@
 import { computed, inject, provide, ref } from 'vue'
-import type { ComputedRef, InjectionKey, Ref } from 'vue'
+import type { ComputedRef, InjectionKey } from 'vue'
 
 type OperationFeedback = {
-  error: Ref<string>
   working: ComputedRef<boolean>
   disabled: ComputedRef<boolean>
   run: (operation: () => Promise<void>) => Promise<void>
@@ -11,21 +10,25 @@ type OperationFeedback = {
 
 const operationKey: InjectionKey<OperationFeedback> = Symbol('operationFeedback')
 
-export function provideOperationFeedback(busy: () => boolean, notify: (message: string) => void) {
+export function provideOperationFeedback(
+  busy: () => boolean,
+  notify: (message: string) => void,
+  // 保存期间宿主已经锁住整页交互；再禁用控件，每改一项就会整块变灰闪一下、输入框失去焦点
+  { lockWhileWorking = true }: { lockWhileWorking?: boolean } = {}
+) {
   const pending = ref(0)
-  const error = ref('')
   const working = computed(() => pending.value > 0)
-  const disabled = computed(() => busy() || working.value)
+  const disabled = computed(() => busy() || (lockWhileWorking && working.value))
 
   function report(cause: unknown) {
+    // 离开页面时宿主会中止还没回来的请求，不算失败
+    if (cause instanceof DOMException && cause.name === 'AbortError') return
     const message = cause instanceof Error ? cause.message : String(cause)
-    error.value = message
     notify(message)
   }
 
   async function run(operation: () => Promise<void>) {
     pending.value++
-    error.value = ''
     try {
       await operation()
     } catch (cause) {
@@ -35,7 +38,7 @@ export function provideOperationFeedback(busy: () => boolean, notify: (message: 
     }
   }
 
-  const feedback = { error, working, disabled, run, report }
+  const feedback = { working, disabled, run, report }
   provide(operationKey, feedback)
   return feedback
 }

@@ -9,7 +9,7 @@
   在提交任务快照前调用此函数。
 
 整理的口径是 ``managed.py`` 的规则（实现在 ``arrange.settle_m9a_snapshot``），这里只是外壳：从配置里取出
-interface、生效的资源名、登录方式和账号 ``Info``，调它，再把结果并回要写的数据。配置一律经 ``config_view`` 读写。
+interface、生效的资源名、登录方式和账号 ``info``，调它，再把结果并回要写的数据。配置一律经 ``config_view`` 读写。
 
 配置恢复通过 ``restore`` 登记的备份池进入同一账号更新流程。
 """
@@ -47,7 +47,7 @@ def settle_m9a_user_update(
     """写账号配置前：``data`` 带 ``Task.TaskSnapshot`` 时按 ``managed.py`` 整理，原地改 ``data``。
 
     ``data`` 是 ``{分组: {字段: 值}}``（``update_user`` 与配置恢复的形状）。快照是 JSON 串就写回
-    JSON 串、是字典就写回字典；要一并改的 ``Info`` 字段并进 ``data["Info"]``。返回有没有改动。
+    JSON 串、是字典就写回字典；要一并改的 ``info`` 字段并进 ``data["info"]``。返回有没有改动。
     读不到 interface、快照解析不了都原样放行：运行期还会按同一口径再处理一遍。
     """
 
@@ -73,7 +73,7 @@ def settle_m9a_user_update(
         return False
 
     _, resource_name = config_view.settle_selection(script_config, interface_model)
-    incoming_info = data.get("Info") if isinstance(data.get("Info"), dict) else {}
+    incoming_info = data.get("info") if isinstance(data.get("info"), dict) else {}
     user_info = config_view.settle_user_info(user_config, incoming_info)
     try:
         settled, info_updates = arrange.settle_m9a_snapshot(
@@ -94,9 +94,9 @@ def settle_m9a_user_update(
         )
         changed = True
     if info_updates:
-        info = data.get("Info")
+        info = data.get("info")
         if not isinstance(info, dict):
-            info = data["Info"] = {}
+            info = data["info"] = {}
         info.update(info_updates)
         changed = True
     return changed
@@ -114,7 +114,7 @@ async def prepare_m9a_user_update(
     配置的 stage / commit 留在调用方（``Config.update_user``）。
     """
 
-    data = {"Task": {"TaskSnapshot": snapshot}, "Info": dict(incoming_info)}
+    data = {"Task": {"TaskSnapshot": snapshot}, "info": dict(incoming_info)}
 
     # 整理要用的模块先在事件循环上导入，线程里不冷导入
     config_view, _, _ = _settle_modules()
@@ -132,7 +132,7 @@ async def prepare_m9a_user_update(
         script,
         data["Task"]["TaskSnapshot"],
     )
-    return snapshot, data["Info"]
+    return snapshot, data["info"]
 
 
 __all__ = [

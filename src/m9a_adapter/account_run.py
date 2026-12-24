@@ -785,7 +785,7 @@ class M9AAccountRun(AccountWorker):
         *,
         send_log: Callable[[str], None] | None = None,
     ) -> MaaFWRunPlan:
-        # 账号页上配的任务队列就是唯一的任务来源（不看 Info.IfQuickConfig）。
+        # 账号页上配的任务队列就是唯一的任务来源。
         task_snapshot = load_json_dict(
             config_view.task_snapshot_raw(self.cur_user_config)
         )

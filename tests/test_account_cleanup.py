@@ -1,4 +1,6 @@
 import asyncio
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from auto_mas_core.host.core import GameManager
@@ -11,7 +13,18 @@ async def test_release_failure_never_leaks_lock(monkeypatch, failure):
     users = await accounts()
     run, acquire, observed = await prepare(monkeypatch, users)
     a, b, c = users.keys()
-    acquire.side_effect = [(a, None), (b, None), (c, None)]
+    # 三个账号绑不同设备：宿主只对同一设备的连续账号合并订阅，换设备时逐个归还。
+    acquire.side_effect = [
+        (
+            key,
+            SimpleNamespace(
+                _released=False,
+                control=SimpleNamespace(config=SimpleNamespace(uid=uuid4())),
+                device_uid=uuid4(),
+            ),
+        )
+        for key in (a, b, c)
+    ]
     released = []
 
     async def unsubscribe(ticket):

@@ -3,28 +3,18 @@
 import asyncio
 import json
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from auto_mas_core import Config, Plugin
-from auto_mas_core.services import wait_until_settled
 from fastapi import APIRouter, Depends, HTTPException, Request
-from maafw_interface.host.config_signals import fill_defaults
 from maafw_interface.host.device_state import prefers_adb
-from maafw_interface.host.owner_entry import record_payload, write_or_raise
+from maafw_interface.host.owner_entry import record_payload
 from maafw_interface.host.services import (
-    PROJECT_CONFIRM,
     PROJECT_CONTEXT,
-    PROJECT_UPDATE_DISCOVER,
-    PROJECT_UPDATE_UPDATE,
     PROJECT_VIEW_ENSURE,
-    ProjectOpener,
     Reply,
-    confirm_request,
-    open_request,
     project_context_request,
-    project_job_request,
-    update_request,
     view_ensure_request,
 )
 from maafw_interface.host.snapshot_privacy import public_queue_snapshot
@@ -38,7 +28,7 @@ from maafw_interface.interface.preview import (
     build_interface_preview_data,
 )
 from maafw_interface.runner.game_package import resolve_game_package, resource_paths_for
-from pydantic import BaseModel, Field, JsonValue, StringConstraints, ValidationError
+from pydantic import BaseModel, Field, JsonValue, StringConstraints
 
 from . import shell_api
 from .config import M9AConfig
@@ -48,8 +38,17 @@ from .managed import (
     OFFICIAL_RESOURCE_NAME,
     SWITCH_ACCOUNT_ENTRY,
 )
-from .rules import M9A_PLAN_RULES, is_m9a_project
-from .services import PLUGIN_ID, client
+from .rules import M9A_PLAN_RULES
+from .services import (
+    ENV_PREPARE,
+    PLUGIN_ID,
+    PROJECT_IMPORT,
+    PROJECT_STATUS,
+    UPDATE_CDK,
+    UPDATE_JOB,
+    UPDATE_MANUAL,
+    client,
+)
 
 router = APIRouter()
 
@@ -128,8 +127,12 @@ def _read_preview(root: Path):
     return preview
 
 
+def _has_project(script: M9AConfig) -> bool:
+    return script.Info.Path is not None or script.Embedded.ImportedAt is not None
+
+
 async def _preview(script: M9AConfig):
-    if script.Info.Path is None and script.Embedded.ImportedAt is None:
+    if not _has_project(script):
         return None
     root = await _root(script)
     try:
@@ -138,12 +141,35 @@ async def _preview(script: M9AConfig):
         raise HTTPException(422, str(exc)) from exc
 
 
+def _emulator_type(script: M9AConfig) -> str | None:
+    """绑定的模拟器类型，键与预览的 ``controlCapabilities.emulatorExtras`` 一致。"""
+    if not prefers_adb(script):
+        return None
+    key = Plugin.game_type_key(Config.GameConfig[script.game.game_id])
+    return "general" if key == "general_emulator" else key
+
+
 @router.get("/editor/script/{script_id}")
 async def script_context(script: ScriptPanel):
+    preview = None
+    preview_error = ""
+    try:
+        preview = await _preview(script)
+    except HTTPException as exc:
+        # 读不出项目时页面照常打开，给出原因和「重试」
+        preview_error = str(exc.detail)
+    embedded = None
+    if _has_project(script):
+        # 老托管第一次打开时，读预览才会补建项目副本，状态要在它之后取
+        request = {"script_id": str(script.uid)}
+        reply = await client("编辑面板").call(PROJECT_STATUS, request)
+        embedded = _checked(reply)["data"]
     return {
-        "path": script.Info.Path,
+        "embedded": embedded,
         "preferAdb": prefers_adb(script),
-        "preview": await _preview(script),
+        "emulatorType": _emulator_type(script),
+        "preview": preview,
+        "previewError": preview_error,
     }
 
 
@@ -163,105 +189,56 @@ async def user_context(script: UserPanel, user_id: UUID):
     }
 
 
+# 以下几个端点只做鉴权加转发：路径与项目类型校验、写回配置、占用判断都在项目服务里，
+# 失败时原话交给面板。
+
+
+async def _start_job(service: str, request: dict[str, Any]) -> dict[str, str]:
+    reply = _checked(await client("编辑面板").call(service, request))
+    return {"job_id": reply["job_id"]}
+
+
 class ImportProjectIn(BaseModel):
     path: str = Field(min_length=1)
 
 
 @router.post("/editor/script/{script_id}/project")
 async def import_project(script: ScriptPanel, payload: ImportProjectIn):
-    try:
-        path = type(script.Info).model_validate({"Path": payload.path}).Path
-    except ValidationError as exc:
-        raise HTTPException(422, exc.errors()[0]["msg"]) from exc
-    if path is None or not await asyncio.to_thread(path.is_dir):
-        raise HTTPException(422, "请选择有效的 MFW 项目目录")
-    try:
-        interface = await asyncio.to_thread(load_interface_model_cached, path)
-    except MaaFWInterfaceLoadError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    if not is_m9a_project(interface):
-        raise HTTPException(422, "请选择 M9A 项目目录")
-    return await _open_project(script, path)
+    return await _start_job(
+        PROJECT_IMPORT, {"script_id": str(script.uid), "source_path": payload.path}
+    )
 
 
 @router.post("/editor/script/{script_id}/sync")
 async def sync_project(script: ScriptPanel):
-    _writable(script)
-    record = record_payload(str(script.uid), script)
-    context = _checked(
-        await client("编辑面板同步项目").call(
-            PROJECT_CONTEXT, project_context_request(record)
-        )
+    return await _start_job(
+        PROJECT_IMPORT, {"script_id": str(script.uid), "source_path": None}
     )
-    if not context["follow_source"] or script.Info.Path is None:
-        raise HTTPException(409, "请先启用跟随来源目录")
-    if not await asyncio.to_thread(script.Info.Path.is_dir):
-        raise HTTPException(422, "MFW 项目来源目录已不存在")
-    return await _open_project(script)
 
 
-async def _open_project(script: M9AConfig, source: Path | None = None):
-    from .plugin import OWNER
-
-    script_id = str(script.uid)
-    opener = ProjectOpener(client("编辑面板准备项目"))
-
-    async def run():
-        ticket = await script.try_lock_x()
-        if ticket is None:
-            raise HTTPException(409, "托管正忙，稍后重试")
-        try:
-            record = record_payload(script_id, script)
-            if source is not None:
-                record["source_path"] = str(source)
-            refused = await opener.reserve(
-                open_request(script_id=script_id, owner=PLUGIN_ID, record=record)
-            )
-            if refused is not None:
-                _checked(refused)
-                raise HTTPException(502, "项目服务没有返回作业")
-            opened = await opener.prepare()
-            patch = dict(opened.record_update or {})
-            if source is not None and (patch or opened.kind == "opened"):
-                patch["source_path"] = str(source)
-            if patch:
-                await write_or_raise(OWNER, script_id, patch, holds_lock=True)
-            if opened.kind != "opened":
-                raise HTTPException(409, opened.reason or "项目操作已停止")
-            await fill_defaults(script, holds_lock=True)
-            return {"path": script.Info.Path, "changed": bool(opened.record_update)}
-        finally:
-            try:
-                await opener.release()
-            finally:
-                await script.unlock(ticket)
-
-    # 完成视图切换和配置写回后再解锁，即使编辑页已关闭。
-    return await wait_until_settled(asyncio.ensure_future(run()))
+class EnvironmentIn(BaseModel):
+    force: bool = False
 
 
 @router.post("/editor/script/{script_id}/environment")
-async def prepare_environment(script: ScriptPanel):
-    _writable(script)
-    await _root(script)
-    request = confirm_request(
-        script_id=str(script.uid),
-        owner=PLUGIN_ID,
-        record=record_payload(str(script.uid), script),
-        phase="BeforeRun",
-    )
-    return _job_result(
-        _checked(await client("编辑面板准备环境").run(PROJECT_CONFIRM, request)),
-        {"prepared", "prepared_lenient", "unchanged"},
+async def prepare_environment(script: ScriptPanel, payload: EnvironmentIn):
+    return await _start_job(
+        ENV_PREPARE, {"script_id": str(script.uid), "force": payload.force}
     )
 
 
-def _job_result(reply: Reply, outcomes: set[str]):
-    notice = reply.get("notice")
-    message = notice["message"] if notice else None
-    if reply.outcome not in outcomes:
-        raise HTTPException(409, message or reply.outcome)
-    return {"outcome": reply.outcome, "message": message}
+@router.get("/editor/script/{script_id}/job/{job_id}")
+async def poll_job(script: ScriptPanel, job_id: str, cursor: int = 0):
+    """取导入 / 准备环境作业的新进度；做完的那次连同结果一起交回，并把作业关掉。"""
+    service = client("编辑面板")
+    page = _checked(
+        await service.call(
+            "maafw.job.v2.poll", {"job_id": job_id, "cursor": cursor, "wait": 1}
+        )
+    )
+    if page["done"]:
+        await service.call("maafw.job.v2.close", {"job_id": job_id})
+    return {key: page[key] for key in ("events", "cursor", "done", "result")}
 
 
 class UpdateProjectIn(BaseModel):
@@ -270,43 +247,41 @@ class UpdateProjectIn(BaseModel):
 
 @router.post("/editor/script/{script_id}/update")
 async def update_project(script: ScriptPanel, payload: UpdateProjectIn):
-    _writable(script)
-    await _root(script)
-    script_id = str(script.uid)
-    service = client("编辑面板项目更新")
-    record = record_payload(script_id, script)
-    if payload.action == "check":
-        context = _checked(
-            await service.call(PROJECT_CONTEXT, project_context_request(record))
-        )
-        if context["follow_source"] or script.Update.Source != "GitHub":
-            raise HTTPException(409, "当前项目不支持查找可预下载的 GitHub 更新包")
-        # 已发布的服务提供全量包发现，独立于托管的自动更新时机。
-        record.update(package_mode="full", auto_update_mode="BeforeRun")
-        result = _checked(
-            await service.run(
-                PROJECT_UPDATE_DISCOVER,
-                project_job_request(
-                    script_id=script_id,
-                    owner=PLUGIN_ID,
-                    record=record,
-                ),
-            )
-        )
-        return {"outcome": "available" if result["downloads"] else "no_download"}
-    result = _checked(
-        await service.run(
-            PROJECT_UPDATE_UPDATE,
-            update_request(
-                script_id=script_id,
-                owner=PLUGIN_ID,
-                script_name=script.Info.Name,
-                record=record,
-                phase="BeforeRun",
-            ),
-        )
+    reply = await client("编辑面板").call(
+        UPDATE_MANUAL, {"script_id": str(script.uid), "action": payload.action}
     )
-    return _job_result(result, {"updated", "no_update"})
+    if reply.lost:
+        raise HTTPException(503, reply.message)
+    # 更新失败也照常交回：面板要用过程和作业 ID 收尾
+    return {
+        "ok": reply.ok,
+        "message": reply.message,
+        "job_id": reply.get("job_id"),
+        "data": reply.get("data"),
+        "events": reply.get("events", []),
+    }
+
+
+@router.get("/editor/script/{script_id}/update/job")
+async def update_job(script: ScriptPanel):
+    request = {"script_id": str(script.uid)}
+    return _checked(await client("编辑面板").call(UPDATE_JOB, request))["data"]
+
+
+class MirrorCdkIn(BaseModel):
+    cdk: str = Field(repr=False)
+
+
+@router.post("/editor/script/{script_id}/mirror-cdk")
+async def mirror_cdk(script: ScriptPanel, payload: MirrorCdkIn):
+    request = {"script_id": str(script.uid), "cdk": payload.cdk}
+    return _checked(await client("编辑面板").call(UPDATE_CDK, request))["data"]
+
+
+@router.get("/editor/script/{script_id}/global-cdk")
+async def global_cdk(script: ScriptPanel):
+    """MAS 更新设置里的 CDK，托管没填过时用来预填。"""
+    return {"cdk": Config.setting.Update.MirrorChyanCDK}
 
 
 class PackageIn(BaseModel):
@@ -341,7 +316,7 @@ async def other_queues(script: UserPanel, user_id: UUID):
         if uid == user_id:
             continue
         snapshot = public_queue_snapshot(json.loads(user.Task.TaskSnapshot), fields)
-        queues.append({"id": uid, "name": user.Info.Name, "snapshot": snapshot})
+        queues.append({"id": uid, "name": user.info.name, "snapshot": snapshot})
     return queues
 
 
@@ -385,9 +360,13 @@ async def save_templates(script: UserPanel, payload: SaveTemplatesIn):
     return {"templates": script.Task.Templates}
 
 
+class ShellPathIn(BaseModel):
+    path: str | None = None
+
+
 @router.post("/editor/script/{script_id}/shell")
-async def script_shell_instances(script: ScriptPanel):
-    return {"data": await shell_api.list_shell_instances(script)}
+async def script_shell_instances(script: ScriptPanel, payload: ShellPathIn):
+    return {"data": await shell_api.list_shell_instances(script, payload.path)}
 
 
 class ShellImportIn(BaseModel):
@@ -398,10 +377,6 @@ class ShellImportIn(BaseModel):
 async def import_shell_users(script: ScriptPanel, payload: ShellImportIn):
     _writable(script)
     return {"data": await shell_api.import_shell_instances(script, payload.instances)}
-
-
-class ShellPathIn(BaseModel):
-    path: str | None = None
 
 
 @router.post("/editor/user/{script_id}/{user_id}/shell")
