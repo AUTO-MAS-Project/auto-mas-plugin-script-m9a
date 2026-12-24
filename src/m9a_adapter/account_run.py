@@ -1031,6 +1031,34 @@ class M9AAccountRun(AccountWorker):
         async def report(text: str) -> None:
             self._append_log(text)
 
+        attempt_key = id(self.cur_user_log)
+
+        def on_failure_frame(label: str, frame: Any) -> None:
+            try:
+                import cv2
+
+                ok, encoded = cv2.imencode(".png", frame)
+                if not ok:
+                    raise ValueError("PNG 编码失败")
+                shot_path = (
+                    Path(self._history_temp.name)
+                    / f"bili-{label}-{uuid.uuid4().hex}.png"
+                )
+                shot_path.write_bytes(encoded.tobytes())
+                self._ledger.add_attachments(
+                    attempt_key,
+                    [
+                        {
+                            "path": str(shot_path),
+                            "kind": "image",
+                            "role": "failure_screenshot",
+                            "display_name": shot_path.name,
+                        }
+                    ],
+                )
+            except Exception as exc:
+                logger.warning(f"B 服登录失败截图保存失败：{exc}")
+
         try:
             # 按需导入、按模块属性调：本包在导入期不拉起 OCR / 图像与 adb 相关模块
             from m9a_adapter import login as m9a_login
@@ -1044,12 +1072,14 @@ class M9AAccountRun(AccountWorker):
                 adb_address=address,
                 progress=report,
                 host_adb=await device_adb(self.device),
+                on_failure_frame=on_failure_frame,
             )
         except MaaFWClientStepFailed:
             raise
         except Exception as exc:
-            logger.opt(exception=True).warning(f"运行前登录钩子异常: {exc}")
-            raise M9ALoginRequired(f"运行前登录出错：{exc}") from exc
+            detail = str(exc).strip() or type(exc).__name__
+            logger.opt(exception=True).warning(f"运行前登录钩子异常: {detail}")
+            raise M9ALoginRequired(f"运行前登录出错：{detail}") from exc
 
         if isinstance(message, M9AStartupTask):
             self._startup = message
