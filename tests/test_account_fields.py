@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 from app.api._config_editors import config_editor_context
-from app.config.task_fields import _task_writes
 from app.core import Config
 from app.core.notify.bootstrap import TargetConfigView
 from auto_mas_core import TagItem
@@ -124,8 +123,10 @@ async def test_partial_update_changes_one_field(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_run_can_deduct_remaining_days(monkeypatch, tmp_path):
+    # SDK dev6 之后的宿主才限制任务能写哪些账号字段
+    task_fields = pytest.importorskip("app.config.task_fields")
     _, script, _, user, _ = await _released_account(monkeypatch, tmp_path)
-    with _task_writes(script, accounts=script.users):
+    with task_fields._task_writes(script, accounts=script.users):
         user.info.remained_day = 4
         await user.commit()
     assert user.info.remained_day == 4
