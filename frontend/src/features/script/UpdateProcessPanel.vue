@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { configTranslator } from '../../shared/translatePanel'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { CheckCircleOutlined, CloseCircleOutlined, LoadingOutlined } from '@ant-design/icons-vue'
 import {
   formatAppliedFiles,
@@ -11,6 +11,7 @@ import {
   progressBarPercent,
   type MaaFWUpdateProgressPhase,
 } from './updateProgress'
+import { useLogScroll } from './useLogScroll'
 import type { ScriptPage } from './useScriptPage'
 
 /** 项目更新的过程面板：标题行（包类型 + 检查 / 更新按钮）和常驻的日志框，进度与结论都写在框里 */
@@ -60,11 +61,12 @@ const detail = computed(() => {
   return state.message
 })
 
-// 结果的补充信息：最新版本 + 实际下载来源，跟在结论后面
+// 结果的补充信息：最新版本 + 实际下载来源，跟在结论后面。没有可装的包就谈不上从哪下载，
+// 后端这时给的是查版本用的来源
 const resultDetail = computed(() => {
   if (!result.value) return ''
   const version = result.value.versionName?.trim() || result.value.latestVersion?.trim()
-  const source = result.value.source?.trim()
+  const source = result.value.installable ? result.value.source?.trim() : ''
   const sourceNames: Record<string, string> = {
     mirrorchyan: tc('Update.Source.options.MirrorChyan'),
     github: tc('Update.Source.options.GitHub'),
@@ -86,14 +88,7 @@ const statusText = computed(() => {
   ])
 })
 
-// 新日志进来时贴到底部，用户手动往上翻时不打扰
-const logBox = ref<HTMLElement>()
-watch([() => progress.value.logs, statusText], async () => {
-  const box = logBox.value
-  const nearBottom = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40
-  await nextTick()
-  if (logBox.value && nearBottom) logBox.value.scrollTop = logBox.value.scrollHeight
-})
+const { logBox, onLogScroll } = useLogScroll([() => progress.value.logs, statusText])
 </script>
 
 <template>
@@ -126,7 +121,7 @@ watch([() => progress.value.logs, statusText], async () => {
         </a-button>
       </a-space>
     </div>
-    <div ref="logBox" class="m9a-log-box">
+    <div ref="logBox" class="m9a-log-box" @scroll="onLogScroll">
       <div
         v-for="(line, index) in progress.logs"
         :key="index"
