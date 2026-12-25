@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-mas-m9a-adapter"
-version = "1.0.2"
+version = "1.0.3"
 description = "M9A specialized script adapter for AUTO-MAS"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -16,9 +16,9 @@ keywords = ["auto-mas-plugin", "auto-mas-id:m9a_adapter"]
 # 直接导入 interface 库。运行、更新和环境管理只通过项目服务调用。
 # 原生面板使用 beta.2 宿主注入的 usePanel。
 dependencies = [
-    "auto-mas-core==5.10.0b3",
-    "auto-mas-maafw-interface==0.5.3",
-    "auto-mas-maafw-project-update==1.0.2",
+    "auto-mas-core==5.10.0b4",
+    "auto-mas-maafw-interface==0.5.4",
+    "auto-mas-maafw-project-update==1.0.3",
 ]
 
 [project.urls]
