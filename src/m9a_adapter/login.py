@@ -103,7 +103,6 @@ _BILIBILI_RESOURCE_NAME = "B服"
 BILIBILI_START_ACTIVITY = "com.ssgame.mobile.gamesdk.frame.AppStartUpActivity"
 
 _PRIVACY_HINT = "隐私政策"
-_WELCOME_HINT = "欢迎回来"
 #: 冷启动的健康警告页标题（「警告：请在游戏前阅读」），点一下继续。
 _WARNING_HINT = "请在游戏前阅读"
 _LOGIN_RECORD = "登录记录"
@@ -132,8 +131,7 @@ _FOREGROUND_MARKERS = (
 _POLL_SECONDS = 1.0
 #: 冷启动到出现登录界面 / 标题页的上限（含模拟器内应用拉起）。
 _LAUNCH_TIMEOUT = 90.0
-#: 主循环（等登录界面 / 标题页）与登录后等面板关闭各自的上限。两处**分别计时**，不是共享
-#: 一个 240 秒总预算；隐私提示循环也受本时限约束。
+#: 登录主循环、选号后等待面板关闭与交给 M9A 的 StartUp 共用同一个截止时刻。
 _LOGIN_TIMEOUT = 240.0
 #: 既没有登录界面、也认不出标题页时，**至少**等多久再判「无法确认当前账号」。
 #: 冷启动的加载页（只有版本号）也算认不出；上限由脚本的 ``Game.WaitTime`` 抬到用户愿意
@@ -145,8 +143,10 @@ _PANEL_CLOSED_FRAMES = 2
 _TITLE_SETTLE_POLLS = 3
 #: 点退出图标后等「确认」弹窗的上限。
 _LOGOUT_DIALOG_SECONDS = 15.0
+_EXIT_RETRY_AFTER = 4.0
+_EXIT_MAX_RETRIES = 2
 #: 确认登出后等「登录记录」面板出现的上限。
-_LOGIN_PANEL_SECONDS = 20.0
+_LOGIN_PANEL_SECONDS = 40.0
 #: 登录面板消失后再稳一下，把进游戏留给 M9A 的启动任务。
 _TITLE_SETTLE_SECONDS = 3.0
 
@@ -245,6 +245,66 @@ def _has(items: list[tuple[str, Box]], *texts: str) -> bool:
     return any(text in wanted for text, _ in items)
 
 
+def _contains_account_panel(items: list[tuple[str, Box]]) -> bool:
+    """诊断时也排除面板标题与昵称被 OCR 合并到同一行的帧。"""
+    return any(_LOGIN_RECORD in text or _SWITCH_OTHER in text for text, _ in items)
+
+
+def _frame_trace_signature(
+    items: list[tuple[str, Box]], frame: np.ndarray
+) -> tuple[tuple[str, ...], tuple[str, ...] | None]:
+    """提取脱敏的帧级锚点与非选号帧 OCR 预览，用于排查登出/弹窗时序。"""
+
+    tags: list[str] = []
+    has_hint = any("".join(text.upper().split()) in _TITLE_HINTS for text, _ in items)
+    if has_hint:
+        tags.append("title_hint")
+    elif _title_like(items, frame):
+        tags.append("ver_rating")
+    if _pick(items, lambda text: bool(_CONFIRM_RE.match(text)), frame):
+        tags.append("confirm")
+    if _privacy_prompt(items):
+        tags.append("privacy")
+    if _normal_entry_buttons(items, frame):
+        tags.append("normal")
+    if _warning_like(items):
+        tags.append("warning")
+    has_record = _has(items, _LOGIN_RECORD)
+    has_switch = _has(items, _SWITCH_OTHER)
+    if has_record:
+        tags.append("record")
+    if has_switch:
+        tags.append("switch")
+    panel = _contains_account_panel(items)
+    if panel and not (has_record or has_switch):
+        tags.append("panel_merged")
+    if panel:
+        return tuple(tags), None
+    preview = tuple(text[:20] for text, _ in items if "欢迎回来" not in text)[:8]
+    return tuple(tags), preview
+
+
+def _format_trace_segments(
+    segments: list[list[Any]],
+) -> str:
+    """将连续相同签名的帧压缩为单行时间段，保留所有状态跳变。"""
+
+    parts: list[str] = []
+    for seg in segments:
+        start_s, end_s, count, phase, tags, preview = seg
+        span = (
+            f"{start_s:.1f}s"
+            if count == 1
+            else f"{start_s:.1f}..{end_s:.1f}s(x{count})"
+        )
+        tag_str = ",".join(tags) if tags else "none"
+        item = f"{span}[{phase}:{tag_str}]"
+        if preview is not None:
+            item += f"={list(preview)}"
+        parts.append(item)
+    return " | ".join(parts)
+
+
 def _privacy_prompt(items: list[tuple[str, Box]]) -> bool:
     """隐私政策提示弹层：标题 OCR 常连成一整串（如「bilibili游戏隐私政策提示」），用包含匹配。"""
 
@@ -276,10 +336,7 @@ def _warning_like(items: list[tuple[str, Box]]) -> bool:
 def _title_like(items: list[tuple[str, Box]], frame: np.ndarray) -> bool:
     """识别标题文字，或用左上版本号和左下适龄标识共同确认标题页。"""
 
-    if any(
-        _WELCOME_HINT in text or "".join(text.upper().split()) in _TITLE_HINTS
-        for text, _ in items
-    ):
+    if any("".join(text.upper().split()) in _TITLE_HINTS for text, _ in items):
         return True
     version = _pick(
         items,
@@ -386,15 +443,18 @@ class _Device:
         code, stdout, stderr = await self._exec(*args, timeout=timeout)
         return subprocess.CompletedProcess(args, code, stdout, stderr)
 
-    async def screencap(self) -> np.ndarray:
+    async def screencap(self, timeout: float = 20.0) -> np.ndarray:
         # exec-out 是二进制安全通道（与 shell 不同，不会把 \n 转成 \r\n），原样交给 PIL
-        if self.host_adb is not None:
-            data = await self.host_adb.screencap_png(timeout=20.0)
-            code, stderr = 0, b""
-        else:
-            code, data, stderr = await self._exec(
-                "exec-out", "screencap", "-p", timeout=20.0
-            )
+        try:
+            if self.host_adb is not None:
+                data = await self.host_adb.screencap_png(timeout=timeout)
+                code, stderr = 0, b""
+            else:
+                code, data, stderr = await self._exec(
+                    "exec-out", "screencap", "-p", timeout=timeout
+                )
+        except TimeoutError as exc:
+            raise M9ALoginRequired("B 服登录失败：ADB 截图超时") from exc
         if code != 0 or not data:
             detail = stderr.decode("utf-8", "ignore").strip()
             suffix = f"（{detail}）" if detail else ""
@@ -450,15 +510,19 @@ class _Device:
             component = f"{package}/{BILIBILI_START_ACTIVITY}"
         result = await self._run("shell", "am", "start", "-n", component, timeout=30.0)
         if result.returncode != 0:
-            raise M9ALoginRequired("B 服登录失败：ADB 无法拉起客户端")
+            detail = " ".join(result.stderr.decode("utf-8", "ignore").split())[:120]
+            suffix = f"（{detail}）" if detail else ""
+            raise M9ALoginRequired(f"B 服登录失败：ADB 无法拉起客户端{suffix}")
 
 
-async def _ocr(device: _Device) -> tuple[np.ndarray, list[tuple[str, Box]]]:
+async def _ocr(
+    device: _Device, *, timeout: float = 20.0
+) -> tuple[np.ndarray, list[tuple[str, Box]]]:
     """异步截图并 OCR；OCR 引擎放到线程里，避免阻塞事件循环。"""
 
     from auto_mas_core.host.tools_common_ocr import ocr_image
 
-    frame = await device.screencap()
+    frame = await device.screencap(timeout=timeout)
     items = await asyncio.to_thread(ocr_image, frame)
     return frame, items
 
@@ -485,6 +549,7 @@ async def _agree_privacy(
     items: list[tuple[str, Box]],
     *,
     progress: Progress | None,
+    deadline: float | None = None,
 ) -> tuple[np.ndarray, list[tuple[str, Box]]]:
     """点掉隐私政策提示里的「同意」；返回点击后的新一帧。
 
@@ -510,6 +575,11 @@ async def _agree_privacy(
     await _progress(progress, "已同意 B 服隐私政策提示")
     logger.info("已同意 B 服隐私政策提示")
     await asyncio.sleep(1.0)
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return frame, items
+        return await _ocr(device, timeout=min(20.0, max(1.0, remaining)))
     return await _ocr(device)
 
 
@@ -672,13 +742,16 @@ async def _wait_panel_closed(
 
     closed_frames = 0
     while True:
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise M9ALoginRequired(
                 "B 服登录失败：点击登录后等待超时，登录面板未关闭或未识别到标题页、游戏主页"
             )
-        frame, items = await _ocr(device)
+        frame, items = await _ocr(device, timeout=min(20.0, max(1.0, remaining)))
         if _privacy_prompt(items):
-            await _agree_privacy(device, frame, items, progress=progress)
+            await _agree_privacy(
+                device, frame, items, progress=progress, deadline=deadline
+            )
             closed_frames = 0
             continue
         if _has(items, _LOGIN_RECORD, _SWITCH_OTHER):
@@ -789,26 +862,76 @@ async def _logout_to_login_panel(
     frame: np.ndarray,
     *,
     progress: Progress | None,
+    on_failure_frame: Callable[[str, np.ndarray], None] | None = None,
+    initial_items: list[tuple[str, Box]] | None = None,
 ) -> tuple[np.ndarray, list[tuple[str, Box]]]:
     """点退出后处理 SDK 插页，只有看见登录记录才能进入选号步骤。"""
 
     height, width = frame.shape[:2]
     await _progress(progress, "B 服已登录：正在切换账号（先登出当前账号）")
-    await device.tap_point(width * _EXIT_POINT[0], height * _EXIT_POINT[1])
-
-    deadline = time.monotonic() + _LOGOUT_DIALOG_SECONDS
+    x, y = width * _EXIT_POINT[0], height * _EXIT_POINT[1]
+    await device.tap_point(x, y)
+    started_at = last_tap_at = time.monotonic()
+    deadline = started_at + _LOGOUT_DIALOG_SECONDS
+    exit_taps = 1
+    frames = 0
+    items: list[tuple[str, Box]] = []
     confirmed = False
-    while time.monotonic() <= deadline:
+    confirmed_at: float | None = None
+    trace: list[list[Any]] = []
+
+    def record_trace(
+        elapsed_s: float,
+        phase_name: str,
+        cur_items: list[tuple[str, Box]],
+        cur_frame: np.ndarray,
+    ) -> None:
+        tags, preview = _frame_trace_signature(cur_items, cur_frame)
+        if trace and (
+            trace[-1][3] == phase_name
+            and trace[-1][4] == tags
+            and trace[-1][5] == preview
+        ):
+            trace[-1][1] = elapsed_s
+            trace[-1][2] += 1
+        else:
+            trace.append([elapsed_s, elapsed_s, 1, phase_name, tags, preview])
+
+    if initial_items is not None:
+        record_trace(0.0, "init", initial_items, frame)
+
+    while time.monotonic() < deadline:
         await asyncio.sleep(_POLL_SECONDS)
-        frame, items = await _ocr(device)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        frame, items = await _ocr(device, timeout=min(20.0, max(1.0, remaining)))
+        frames += 1
+        now = time.monotonic()
+        record_trace(
+            now - started_at,
+            "login_panel" if confirmed else "logout_confirm",
+            items,
+            frame,
+        )
+        if now >= deadline:
+            break
         if _privacy_prompt(items):
-            frame, items = await _agree_privacy(device, frame, items, progress=progress)
+            frame, items = await _agree_privacy(
+                device, frame, items, progress=progress, deadline=deadline
+            )
             if _privacy_prompt(items):
                 continue
         if _has(items, _LOGIN_RECORD):
             # SDK 也可能直接打开面板。把刚看到的这帧交给原有的昵称匹配和复核。
+            panel_wait = (now - confirmed_at) if confirmed_at is not None else 0.0
+            logger.info(
+                f"B 服登出轨迹(成功) elapsed={now - started_at:.1f}s "
+                f"confirm_to_panel={panel_wait:.1f}s exit_taps={exit_taps} "
+                f"frames={frames} trace={_format_trace_segments(trace)}"
+            )
             return frame, items
-        if _has(items, _SWITCH_OTHER, "登录"):
+        if _has(items, _SWITCH_OTHER):
             continue
         if await _click_normal_entry(
             device, frame, items, progress=progress, awaiting_confirmation=not confirmed
@@ -822,12 +945,56 @@ async def _logout_to_login_panel(
         if confirms:
             await device.tap(confirms[0])
             confirmed = True
+            confirmed_at = time.monotonic()
             await _progress(progress, "已确认登出当前账号，等待登录记录面板")
-            deadline = time.monotonic() + _LOGIN_PANEL_SECONDS
+            deadline = confirmed_at + _LOGIN_PANEL_SECONDS
+            continue
+
+        # 只在仍是标题页时补点，沿用首次点击后的截止时间。
+        if (
+            exit_taps - 1 < _EXIT_MAX_RETRIES
+            and time.monotonic() - last_tap_at >= _EXIT_RETRY_AFTER
+            and _title_like(items, frame)
+            and not _has(items, "取消", "确定")
+            and not _warning_like(items)
+            and not _normal_entry_buttons(items, frame)
+        ):
+            height, width = frame.shape[:2]
+            x, y = width * _EXIT_POINT[0], height * _EXIT_POINT[1]
+            await device.tap_point(x, y)
+            last_tap_at = time.monotonic()
+            exit_taps += 1
+            await _progress(progress, f"仍在标题页，已第 {exit_taps} 次点击退出")
+
+    phase = "login_panel" if confirmed else "logout_confirm"
+    height, width = frame.shape[:2]
+    now = time.monotonic()
+    confirm_wait = (
+        f" confirm_wait={now - confirmed_at:.1f}s" if confirmed_at is not None else ""
+    )
+    summary = (
+        f"B 服登录超时 phase={phase} elapsed={now - started_at:.1f}s{confirm_wait} "
+        f"exit_taps={exit_taps} size={width}x{height} xy={int(x)},{int(y)} frames={frames}"
+    )
+    if frames and not _contains_account_panel(items):
+        texts = [text[:24] for text, _ in items if "欢迎回来" not in text][:15]
+        summary += f" ocr={texts}"
+        if on_failure_frame is not None:
+            on_failure_frame(phase, frame)
+    if trace:
+        logger.info(
+            f"B 服登出轨迹(超时) phase={phase} elapsed={now - started_at:.1f}s{confirm_wait} "
+            f"exit_taps={exit_taps} frames={frames} trace={_format_trace_segments(trace)}"
+        )
+    if progress is None:
+        logger.warning(summary)
+    else:
+        await _progress(progress, summary)
 
     if not confirmed:
         raise M9ALoginRequired(
-            "B 服登录失败：标题页的登出确认按钮未出现（标题页布局可能已变）"
+            f"B 服登录失败：{_LOGOUT_DIALOG_SECONDS:g} 秒内未识别到唯一登出确认按钮"
+            f"（共点击退出 {exit_taps} 次）"
         )
     raise M9ALoginRequired("B 服登录失败：登出后没有出现登录记录面板")
 
@@ -842,6 +1009,7 @@ async def ensure_logged_in(
     adb_address: str,
     progress: Progress | None,
     host_adb: Any = None,
+    on_failure_frame: Callable[[str, np.ndarray], None] | None = None,
 ) -> str | M9AStartupTask:
     """MAS 原生登录入口（契约见 MaaFW ``flavor.py`` 的 ``ensure_logged_in``）。
 
@@ -883,7 +1051,8 @@ async def ensure_logged_in(
     await _progress(
         progress, f"B 服登录：使用账号「{_mask(account)}」，客户端 {package}"
     )
-    deadline = time.monotonic() + _LOGIN_TIMEOUT
+    started_at = time.monotonic()
+    deadline = started_at + _LOGIN_TIMEOUT
     await _wait_foreground(device, package, progress=progress)
     unknown_since: float | None = None
     unknown_budget = _unknown_screen_budget(script_config)
@@ -930,7 +1099,11 @@ async def ensure_logged_in(
             title_polls += 1
             if title_polls >= _TITLE_SETTLE_POLLS:
                 frame, items = await _logout_to_login_panel(
-                    device, frame, progress=progress
+                    device,
+                    frame,
+                    progress=progress,
+                    on_failure_frame=on_failure_frame,
+                    initial_items=items,
                 )
                 break
         else:
@@ -942,6 +1115,8 @@ async def ensure_logged_in(
         if unknown_since is None:
             unknown_since = time.monotonic()
         elif time.monotonic() - unknown_since >= unknown_budget:
+            if on_failure_frame is not None and not _contains_account_panel(items):
+                on_failure_frame("unknown_screen", frame)
             raise M9ALoginRequired(
                 "B 服登录失败：无法确认当前账号（画面既不是登录记录也不是游戏标题页，"
                 f"已等待 {int(unknown_budget)} 秒）；"
@@ -951,6 +1126,11 @@ async def ensure_logged_in(
 
     await _select_account(device, frame, items, account, progress=progress)
     await _wait_panel_closed(device, progress=progress, deadline=deadline)
+    now = time.monotonic()
+    logger.info(
+        f"B 服登录已用 {now - started_at:.1f} 秒，"
+        f"留给 M9A StartUp 的时间为 {max(0.0, deadline - now):.1f} 秒"
+    )
     return M9AStartupTask(deadline, "StartUp")
 
 
