@@ -32,8 +32,8 @@ test('save failure follows the current panel language without masking host error
   }))
   for (const [locale, message] of [['en-US', 'Failed to save changes.'], ['zh-CN', '保存失败']]) {
     language.value = locale
-    assert.throws(() => requireSaved({ ok: false }), { message })
-    assert.throws(() => requireSaved({ ok: false, message: 'from host' }), { message: 'from host' })
+    assert.throws(() => requireSaved({ ok: false, code: 'save_failed', message: '' }), { message })
+    assert.throws(() => requireSaved({ ok: false, code: 'save_failed', message: 'from host' }), { message: 'from host' })
     assert.doesNotThrow(() => requireSaved({ ok: true }))
   }
 })

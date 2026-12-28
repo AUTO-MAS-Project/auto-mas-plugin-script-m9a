@@ -104,7 +104,7 @@ function mount({ info = {}, locked = false, routes = {} } = {}) {
       return { ok: true, status: 200, data: await handlers[key](body) }
     },
     saveConfig: async changes => {
-      if (lockedRef.value) return { ok: false, message: '配置已锁定' }
+      if (lockedRef.value) return { ok: false, code: 'locked', message: '配置已锁定' }
       saved.push(changes.map(({ group, field, value }) => `${group}.${field}=${value}`))
       for (const { group, field, value } of changes) values[group][field] = value
       return { ok: true }
