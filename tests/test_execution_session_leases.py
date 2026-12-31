@@ -1,9 +1,9 @@
 from contextlib import asynccontextmanager
-from importlib.metadata import version
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from auto_mas_core import __version__ as sdk_version
 from packaging.version import Version
 from test_account_handoff import accounts, prepare
 
@@ -37,7 +37,7 @@ async def test_account_lease_reaches_worker_and_history(monkeypatch, fail):
     users = await accounts()
     parents = {entry.info.name: entry for entry in (await accounts()).values()}
     # b6.dev2 holds the live account lease on the host without re-locking the child snapshot.
-    child_snapshot = Version(version("auto-mas-core")) >= Version("5.10.0b6.dev2")
+    child_snapshot = Version(sdk_version) >= Version("5.10.0b6.dev2")
     run, acquire, observed = await prepare(
         monkeypatch, users, child_snapshot=child_snapshot
     )
