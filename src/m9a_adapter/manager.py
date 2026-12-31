@@ -500,8 +500,10 @@ class M9AManager(ProjectExpander):
     async def _settle(self):
         if self._report_finalized or not self._prepared:
             return
-        waiting_users = [
-            user for user in self.script_info.user_list if user.status == "等待"
+        interrupted_users = [
+            user
+            for user in self.script_info.user_list
+            if user.status in ("等待", "已取消")
         ]
 
         # 脚本终态必须在这里落定。
@@ -545,7 +547,7 @@ class M9AManager(ProjectExpander):
                 error_users=error_users,
                 completed_users=completed_users,
                 maintenance_users=maintenance_users,
-                waiting_users=waiting_users,
+                interrupted_users=interrupted_users,
             )
 
     async def _push_proxy_report(
@@ -554,9 +556,9 @@ class M9AManager(ProjectExpander):
         error_users: list[UserItem],
         completed_users: list[UserItem],
         maintenance_users: list[UserItem],
-        waiting_users: list[UserItem] | None = None,
+        interrupted_users: list[UserItem] | None = None,
     ) -> None:
-        """推送本轮的「代理结果」汇总。``waiting_users``：手动停止时还没轮到的用户。"""
+        """推送本轮的「代理结果」汇总。``interrupted_users``：手动停止时被取消或还没轮到的用户。"""
 
         # 跑完了但队列里有失效任务的账号：汇总里算未完成
         attention_users = [
@@ -591,7 +593,7 @@ class M9AManager(ProjectExpander):
                     len(error_users)
                     + len(maintenance_users)
                     + len(attention_users)
-                    + len(waiting_users or [])
+                    + len(interrupted_users or [])
                 ),
                 results_text=results_text,
                 incident_lines=self._run_incident_notices,
