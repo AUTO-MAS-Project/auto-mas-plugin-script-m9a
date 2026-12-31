@@ -195,6 +195,8 @@ M9A、MSS）各写一份**，互不继承、互不导入；共用的只有 `app/
 / `manager.py` / `config_hooks.py`），`app/task/MaaFW/` 里不出现 M9A 逻辑（注释举例不算），也不往 `FLAVOR` 上加新钩子
 （风味路径只留作回退，第 11 步删）。
 
-## 更新日志
+## 提交约定
 
 改动 `src/m9a_adapter/` / `frontend/src/` 的普通 PR 必须新增一个[更新日志碎片](changelog.d/README.md)；仅当源码变动不影响用户时可由维护者标记 `skip-changelog`。普通 PR 不改版本号、根 `CHANGELOG.md` 或已有碎片；发版 PR 由维护者标记 `release`，收集已合入目标分支的碎片。
+
+使用 AI 参与时按 [PR 模板的「AI 使用情况」](.github/pull_request_template.md#ai-使用情况)填写；没有使用时可删该节。
