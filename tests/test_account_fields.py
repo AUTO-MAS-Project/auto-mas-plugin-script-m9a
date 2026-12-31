@@ -1,3 +1,4 @@
+import inspect
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -126,7 +127,10 @@ async def test_run_can_deduct_remaining_days(monkeypatch, tmp_path):
     # SDK dev6 之后的宿主才限制任务能写哪些账号字段
     task_fields = pytest.importorskip("app.config.task_fields")
     _, script, _, user, _ = await _released_account(monkeypatch, tmp_path)
-    with task_fields._task_writes(script, accounts=script.users):
+    writes = task_fields._task_writes
+    # The b6.dev2 SDK removed the accounts argument; the write scope is still required.
+    scoped = "accounts" in inspect.signature(writes).parameters
+    with writes(script, **({"accounts": script.users} if scoped else {})):
         user.info.remained_day = 4
         await user.commit()
     assert user.info.remained_day == 4

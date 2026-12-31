@@ -28,7 +28,7 @@ async def accounts():
     return users
 
 
-async def prepare(monkeypatch, users):
+async def prepare(monkeypatch, users, *, child_snapshot=False):
     task = TaskItem.build()
     await task.activate()
     uid = task.scripts.add(
@@ -71,7 +71,11 @@ async def prepare(monkeypatch, users):
     observed = []
 
     async def spawn(worker):
-        assert worker.user_config.is_locked
+        if child_snapshot:
+            assert run._account_snapshot is worker.user_config
+            assert not worker.user_config.is_locked
+        else:
+            assert worker.user_config.is_locked
         assert worker.cur_user_item is worker.user_info
         assert worker.cur_user_config is worker.user_config
         observed.append(worker.user_info.name)
